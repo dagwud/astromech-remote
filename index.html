@@ -18,9 +18,9 @@ body{padding:18px 16px 30px;background:radial-gradient(ellipse at 50% 0,#243d59,
 <section><h2>Head control</h2><div class="row"><button data-head="left">↶ Left</button><button data-head="right">Right ↷</button></div></section>
 <section><h2>Droidspeak vocabulary</h2><div id="phrases" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"></div><p id="phraseStatus" role="status"><small>Fixed phrase sounds · experimental mapping</small></p></section><section><h2>Emotional responses</h2><div id="emotions" style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px"></div><label><input type="checkbox" id="gestures"> Include short head gestures</label><p id="reaction" role="status"><small>Default KYBER profile · experimental mapping</small></p></section><section><h2>Sounds</h2><div class="row"><button id="sound">Play sound</button><button id="next">Next sound</button></div><label>Bank <select id="bank"></select> · Track <select id="track"></select></label><label>Volume <span id="volText">85</span><input id="volume" type="range" min="0" max="100" value="85"></label><button id="applyVolume">Apply volume</button><small>Some banks or tracks may be silent depending on personality.</small></section></details>
 <details class="drawer" id="movementTests"><summary>Movement testing</summary><p><small>Place the droid on a clear floor. Each button runs the exact AI gesture at 58% power, without an OpenAI request.</small></p><button id="stopMovementTest" class="stop" style="width:100%">Stop movement</button><p id="movementTestStatus" role="status">Connect your droid to test movements.</p><div id="movementTestGroups"></div></details><details class="drawer"><summary>Advanced &amp; diagnostics</summary><p id="aiOutputMode"></p><p id="aiStatus" role="status">Save an OpenAI API key to begin.</p><label><input type="checkbox" id="showPlan"> Show Bluetooth playback instructions in conversation</label><label><input type="checkbox" id="allDevices"> Show all Bluetooth devices (fallback)</label><label>Motor protocol <select id="motorHeader"><option value="66">42 (captured official app)</option><option value="0">00 (alternative)</option></select></label><div class="row"><button id="demo">Demo mode</button></div><pre id="log"></pre>
-</details><p class="quiet">Astromech Remote · v0.33</p>
+</details><p class="quiet">Astromech Remote · v0.34</p>
 <script>
-'use strict';const $=id=>document.getElementById(id);const SERVICE='09b600a0-3e42-41fc-b474-e9c0c8f0c801',WRITE='09b600b1-3e42-41fc-b474-e9c0c8f0c801';let movementTestRunning=false;let motorHeader=0x42;let device,writer,demo=false,ready=false,busy=false,active=null,timer=null,queue=Promise.resolve(),generation=0;const hex=a=>a.map(x=>x.toString(16).padStart(2,'0')).join(' ');function log(s){$('log').textContent=(s+'\n'+$('log').textContent).slice(0,5000)}function status(s){$('status').textContent=s}function update(){document.querySelectorAll('[data-drive],[data-head],[data-emotion],[data-phrase],#stop,#sound,#next,#bank,#track,#volume,#applyVolume').forEach(e=>e.disabled=!ready);$('model').disabled=ready||busy;$('connect').disabled=ready||busy;$('disconnect').disabled=!ready;$('demo').disabled=ready||busy;if(typeof refreshAI==='function')refreshAI()}function write(a){let g=generation;let task=queue.catch(()=>{}).then(async()=>{if(g!==generation) return;if(!writer&&!demo)throw Error('Not connected');log('TX '+hex(a));if(!demo){let b=Uint8Array.from(a);if(writer.properties?.write&&writer.writeValueWithResponse)await writer.writeValueWithResponse(b);else if(writer.writeValueWithoutResponse&&writer.properties?.writeWithoutResponse)await writer.writeValueWithoutResponse(b);else await writer.writeValue(b)}});queue=task;return task}const audio=(c,v)=>[0x27,0x42,0x0f,0x44,0x44,0,c,v];const motor=(i,p)=>[0x29,motorHeader,5,0x46,(p<0?0x80:0)|i,Math.abs(p),1,0x2c,0,0];const bbhead=p=>[0x2b,0x42,0x0f,0x48,0x44,4,p<0?255:0,Math.abs(p),1,0x2c,0,0];function fail(e){log(String(e));status('Error: '+e.message);active=null;clearTimeout(timer);timer=null}function reset(){cancelConversation();generation++;active=null;clearTimeout(timer);timer=null;ready=false;writer=null;demo=false;status('Disconnected');update()}async function init(){for(let i=0;i<3;i++)await write([0x22,0x20,1]);await write(audio(0x0e,+$('volume').value));await write(audio(0x1f,0));await write(audio(0x18,2))}function droidDisplayName(d){const name=d.name||'DROID';const match=(name+' '+(d.id||'')).toLowerCase();return match.includes('d889-c010')?'NPC':match.includes('eee9')?'R2-26':name}async function connect(){if(!navigator.bluetooth){status('Web Bluetooth unavailable. Open this HTTPS page in Bluefy or desktop Chrome/Edge.');return}busy=true;update();try{device=await navigator.bluetooth.requestDevice($('allDevices').checked?{acceptAllDevices:true,optionalServices:[SERVICE]}:{filters:[{namePrefix:'DROID'},{namePrefix:'Droid'},{namePrefix:'droid'}],optionalServices:[SERVICE]});device.addEventListener('gattserverdisconnected',reset,{once:true});const server=await device.gatt.connect();writer=await (await server.getPrimaryService(SERVICE)).getCharacteristic(WRITE);await init();ready=true;status('Connected: '+droidDisplayName(device))}catch(e){if(device?.gatt?.connected)device.gatt.disconnect();reset();fail(e)}finally{busy=false;update()}}async function drive(l,r){await Promise.all([write(motor(0,l)),write(motor(1,r))])}async function head(p){if($('model').value==='BB')await write(bbhead(p));else await write(motor(2,p))}async function halt(){active=null;clearTimeout(timer);timer=null;if(!ready)return;try{await Promise.all([write(motor(0,0)),write(motor(1,0)),write($('model').value==='BB'?bbhead(0):motor(2,0))])}catch(e){fail(e)}}const MOTOR_REFRESH_MS=120;async function sustainedPulse(send,ms,valid){const started=performance.now(),deadline=started+ms;let writes=0;while(valid()&&performance.now()<deadline){await send();writes++;const remaining=deadline-performance.now();if(remaining>0&&valid())await wait(Math.min(MOTOR_REFRESH_MS,remaining))}return {writes,elapsed:Math.round(performance.now()-started)}}function start(kind,dir){if(!ready||active||movementTestRunning||aiState!=='idle')return;active={kind,dir};const current=active,g=generation;const p=Math.round(255*drivePower/100);log('Power: '+drivePower+'%');const pairs={forward:[p,p],back:[-p,-p],left:[-p,p],right:[p,-p]};(async()=>{try{await sustainedPulse(()=>kind==='drive'?drive(...pairs[dir]):head(dir==='left'?p:-p),kind==='head'?turnDuration('head',dir,90):dir==='left'||dir==='right'?turnDuration('body',dir,90):450,()=>ready&&generation===g&&active===current&&!document.hidden);if(active===current&&generation===g)await halt()}catch(e){fail(e);halt()}})()}function bindHold(el,kind,dir){el.addEventListener('click',()=>{log('Control: '+kind+' '+dir);start(kind,dir)})}document.querySelectorAll('[data-drive]').forEach(el=>bindHold(el,'drive',el.dataset.drive));document.querySelectorAll('[data-head]').forEach(el=>bindHold(el,'head',el.dataset.head));$('stop').onclick=()=>{cancelConversation();halt()};window.addEventListener('blur',()=>{cancelConversation();halt()});document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelConversation();halt()}});$('connect').onclick=connect;$('disconnect').onclick=async()=>{cancelConversation();await halt();if(device?.gatt?.connected)device.gatt.disconnect();reset()};$('demo').onclick=()=>{demo=true;ready=true;status('Demo · no Bluetooth commands sent');update()};for(let i=0;i<=10;i++)$('bank').add(new Option(i,i));for(let i=0;i<16;i++)$('track').add(new Option(i,i));const EMOTIONS={confused:[[1,1],[1,3],[1,4],[2,4],[3,3],[4,1]],curious:[[1,1],[2,4],[4,1],[6,1],[6,4]],neutral:[[1,1],[2,4],[3,2],[3,3],[6,4]],angry:[[1,2],[1,3],[2,1],[2,2],[2,3],[9,1]],disgusted:[[1,2],[2,1],[2,2],[2,3]],sad:[[1,3],[1,4],[7,1],[7,2],[7,3],[7,4],[7,5]],defensive:[[1,3],[1,4],[3,3],[4,1],[7,1],[7,2],[7,3],[7,4]],scared:[[1,4],[4,1],[5,1],[7,1],[7,3],[7,4]],happy:[[3,1],[3,2],[3,3],[6,1],[6,2],[6,3],[6,4]],excited:[[3,1],[3,2],[6,1],[6,2],[6,3]]};
+'use strict';const $=id=>document.getElementById(id);const SERVICE='09b600a0-3e42-41fc-b474-e9c0c8f0c801',WRITE='09b600b1-3e42-41fc-b474-e9c0c8f0c801';let movementTestRunning=false;let motorHeader=0x42;let device,writer,demo=false,ready=false,busy=false,active=null,timer=null,queue=Promise.resolve(),generation=0;const hex=a=>a.map(x=>x.toString(16).padStart(2,'0')).join(' ');function log(s){$('log').textContent=(s+'\n'+$('log').textContent).slice(0,5000)}function status(s){$('status').textContent=s}function update(){document.querySelectorAll('[data-drive],[data-head],[data-emotion],[data-phrase],#stop,#sound,#next,#bank,#track,#volume,#applyVolume').forEach(e=>e.disabled=!ready);$('model').disabled=ready||busy;$('connect').disabled=ready||busy;$('disconnect').disabled=!ready;$('demo').disabled=ready||busy;if(typeof refreshAI==='function')refreshAI()}function write(a){let g=generation;let task=queue.catch(()=>{}).then(async()=>{if(g!==generation) return;if(!writer&&!demo)throw Error('Not connected');log('TX '+hex(a));if(!demo){let b=Uint8Array.from(a);if(writer.properties?.write&&writer.writeValueWithResponse)await writer.writeValueWithResponse(b);else if(writer.writeValueWithoutResponse&&writer.properties?.writeWithoutResponse)await writer.writeValueWithoutResponse(b);else await writer.writeValue(b)}});queue=task;return task}const audio=(c,v)=>[0x27,0x42,0x0f,0x44,0x44,0,c,v];const motor=(i,p)=>[0x29,motorHeader,5,0x46,(p<0?0x80:0)|i,Math.abs(p),1,0x2c,0,0];const bbhead=p=>[0x2b,0x42,0x0f,0x48,0x44,4,p<0?255:0,Math.abs(p),1,0x2c,0,0];function fail(e){log(String(e));status('Error: '+e.message);active=null;clearTimeout(timer);timer=null}function reset(){cancelConversation();generation++;active=null;clearTimeout(timer);timer=null;ready=false;writer=null;demo=false;status('Disconnected');update()}async function init(){for(let i=0;i<3;i++)await write([0x22,0x20,1]);await write(audio(0x0e,+$('volume').value));await write(audio(0x1f,0));await write(audio(0x18,2))}function droidDisplayName(d){const name=d.name||'DROID';const match=(name+' '+(d.id||'')).toLowerCase();return match.includes('d889-c010')?'NPC':match.includes('eee9')?'R2-26':name}async function connect(){if(!navigator.bluetooth){status('Web Bluetooth unavailable. Open this HTTPS page in Bluefy or desktop Chrome/Edge.');return}busy=true;update();try{device=await navigator.bluetooth.requestDevice($('allDevices').checked?{acceptAllDevices:true,optionalServices:[SERVICE]}:{filters:[{namePrefix:'DROID'},{namePrefix:'Droid'},{namePrefix:'droid'}],optionalServices:[SERVICE]});device.addEventListener('gattserverdisconnected',reset,{once:true});const server=await device.gatt.connect();writer=await (await server.getPrimaryService(SERVICE)).getCharacteristic(WRITE);await init();ready=true;status('Connected: '+droidDisplayName(device))}catch(e){if(device?.gatt?.connected)device.gatt.disconnect();reset();fail(e)}finally{busy=false;update()}}async function drive(l,r){await Promise.all([write(motor(0,l)),write(motor(1,r))])}async function head(p){if($('model').value==='BB')await write(bbhead(p));else await write(motor(2,p))}async function halt(){active=null;clearTimeout(timer);timer=null;if(!ready)return;try{await Promise.all([write(motor(0,0)),write(motor(1,0)),write($('model').value==='BB'?bbhead(0):motor(2,0))])}catch(e){fail(e)}}const MOTOR_REFRESH_MS=120;async function sustainedPulse(send,ms,valid){const started=performance.now(),deadline=started+ms;let writes=0;while(valid()&&performance.now()<deadline){await send();writes++;const remaining=deadline-performance.now();if(remaining>0&&valid())await wait(Math.min(MOTOR_REFRESH_MS,remaining))}return {writes,elapsed:Math.round(performance.now()-started)}}function start(kind,dir){if(!ready||active||movementTestRunning||aiState!=='idle')return;active={kind,dir};const current=active,g=generation;const p=Math.round(255*drivePower/100);log('Power: '+drivePower+'%');const pairs={forward:[p,p],back:[-p,-p],left:[-p,p],right:[p,-p]};(async()=>{try{await sustainedPulse(()=>kind==='drive'?drive(...pairs[dir]):head(dir==='left'?p:-p),kind==='head'?turnDuration('head',dir,90):dir==='left'||dir==='right'?turnDuration('body',dir,90):walkDuration(15),()=>ready&&generation===g&&active===current&&!document.hidden);if(active===current&&generation===g)await halt()}catch(e){fail(e);halt()}})()}function bindHold(el,kind,dir){el.addEventListener('click',()=>{log('Control: '+kind+' '+dir);start(kind,dir)})}document.querySelectorAll('[data-drive]').forEach(el=>bindHold(el,'drive',el.dataset.drive));document.querySelectorAll('[data-head]').forEach(el=>bindHold(el,'head',el.dataset.head));$('stop').onclick=()=>{cancelConversation();halt()};window.addEventListener('blur',()=>{cancelConversation();halt()});document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelConversation();halt()}});$('connect').onclick=connect;$('disconnect').onclick=async()=>{cancelConversation();await halt();if(device?.gatt?.connected)device.gatt.disconnect();reset()};$('demo').onclick=()=>{demo=true;ready=true;status('Demo · no Bluetooth commands sent');update()};for(let i=0;i<=10;i++)$('bank').add(new Option(i,i));for(let i=0;i<16;i++)$('track').add(new Option(i,i));const EMOTIONS={confused:[[1,1],[1,3],[1,4],[2,4],[3,3],[4,1]],curious:[[1,1],[2,4],[4,1],[6,1],[6,4]],neutral:[[1,1],[2,4],[3,2],[3,3],[6,4]],angry:[[1,2],[1,3],[2,1],[2,2],[2,3],[9,1]],disgusted:[[1,2],[2,1],[2,2],[2,3]],sad:[[1,3],[1,4],[7,1],[7,2],[7,3],[7,4],[7,5]],defensive:[[1,3],[1,4],[3,3],[4,1],[7,1],[7,2],[7,3],[7,4]],scared:[[1,4],[4,1],[5,1],[7,1],[7,3],[7,4]],happy:[[3,1],[3,2],[3,3],[6,1],[6,2],[6,3],[6,4]],excited:[[3,1],[3,2],[6,1],[6,2],[6,3]]};
 let lastClip='',expressing=false;const HEAD_GESTURES={confused:'left',curious:'right',angry:'left',disgusted:'right',sad:'left',defensive:'right',scared:'left',happy:'right',excited:'left'};
 function chooseClip(emotion){const pool=EMOTIONS[emotion];if(!pool)throw Error('Unknown emotion');const alternatives=pool.filter(x=>x.join('_')!==lastClip);const choices=alternatives.length?alternatives:pool;return choices[Math.floor(Math.random()*choices.length)]}
 async function playClip(bank,track){const b=write(audio(0x1f,bank));const t=write(audio(0x18,track));await Promise.all([b,t]);lastClip=[bank,track].join('_')}
@@ -47,72 +47,81 @@ try{const saved=localStorage.getItem(KEY_STORAGE);if(saved){apiKey=saved;$('reme
 $('saveKey').onclick=saveKey;$('forgetKey').onclick=()=>{cancelConversation();apiKey='';$('apiKey').value='';$('rememberKey').checked=false;try{localStorage.removeItem(KEY_STORAGE)}catch{}aiStatus('API key forgotten.');refreshAI()};$('rememberKey').onchange=()=>{if(!$('rememberKey').checked){try{localStorage.removeItem(KEY_STORAGE)}catch{}}};$('showTranslation').onchange=renderChat;$('showPlan').onchange=renderChat;
 $('clearAI').onclick=()=>{history=[];chatRows=[];renderChat();aiStatus('New conversation started.')};$('cancelAI').onclick=()=>{cancelConversation();halt()};
 // A gesture is a fixed sequence of bounded pulses: [axis, direction, milliseconds, power percent].
-const GESTURE_LIBRARY={
- head_left:{label:'Head left',steps:[['head','left',530,35]]},
- head_right:{label:'Head right',steps:[['head','right',530,35]]},
- head_shake:{label:'Head shake',steps:[['head','left',330,35],['head','right',660,35],['head','left',330,35]]},
- head_wiggle:{label:'Head wiggle',steps:[['head','left',210,35],['head','right',420,35],['head','left',420,35],['head','right',210,35]]},
- head_double_take:{label:'Double take',steps:[['head','right',330,35],['head','left',330,35],['head','right',530,35]]},
- head_scan:{label:'Head scan',steps:[['head','left',530,25],['head','right',900,25],['head','left',530,25]]},
- head_twitch:{label:'Nervous twitch',steps:[['head','right',170,35],['head','left',330,35],['head','right',170,35]]},
- head_spin:{label:'Head spin attempt',steps:[['head','right',900,35]]},
- body_wiggle:{label:'Body wiggle',steps:[['body','left',160,30],['body','right',320,30],['body','left',160,30]]},
- happy_dance:{label:'Happy dance',steps:[['body','left',220,35],['body','right',440,35],['head','left',240,35],['body','forward',180,30],['body','back',180,30],['head','right',240,35],['body','left',220,35]]},
- body_spin:{label:'Body spin attempt',steps:[['body','right',900,35]]},
- recoil:{label:'Recoil',steps:[['body','back',260,40]]},
- approach:{label:'Approach',steps:[['body','forward',350,30]]},
- retreat:{label:'Retreat',steps:[['body','back',500,30]]},
- stomp:{label:'Stomp',steps:[['body','forward',120,35],['body','forward',120,35],['body','forward',120,35]]},
- search:{label:'Search',steps:[['head','left',450,30],['body','left',250,30],['head','right',900,30],['body','right',500,30],['head','left',450,30],['body','left',250,30]]},
- peekaboo:{label:'Peekaboo',steps:[['body','right',450,30],['pause','none',300,0],['body','left',450,30]]}
+// MOVEMENT CALIBRATION — edit this block to tune all movements.
+// Timings in milliseconds at 58% motor power. Angles are relative estimates.
+const CALIBRATION={
+ power:58,
+ headLeft90:630,
+ headRight90:371,
+ bodyLeft90:225,
+ bodyRight90:225,
+ walk15cm:450,
+ pulsesPerWalkingStep:10,
+ maxPulseMs:900
 };
-// Open-loop calibration measured at 58% power on the user's droid.
-const CALIBRATED_POWER=58;
-// Measured nominal quarter-turns: head L 100° / R 170° at 700ms; body 180° at 450ms.
-const TURN_MS_PER_DEG={head:{left:700/100,right:700/170},body:{left:450/180,right:450/180}};
-function turnDuration(axis,dir,degrees){return Math.round(degrees*TURN_MS_PER_DEG[axis][dir])}
-const MOVEMENT_PRESETS=[
- ['walk_forward','body','forward',[5,10,15,30],'cm',30],
- ['walk_backward','body','back',[5,10,15,30],'cm',30],
- ['turn_left','body','left',[15,30,45,90,180],'deg',TURN_MS_PER_DEG.body.left],
- ['turn_right','body','right',[15,30,45,90,180],'deg',TURN_MS_PER_DEG.body.right],
- ['turn_head_left','head','left',[15,30,45,90],'deg',TURN_MS_PER_DEG.head.left],
- ['turn_head_right','head','right',[15,30,45,90],'deg',TURN_MS_PER_DEG.head.right]
+const CALIBRATED_POWER=CALIBRATION.power;
+function turnDuration(axis,dir,degrees){
+ const key=(axis==='head'?'head':'body')+(dir==='left'?'Left':'Right')+'90';
+ return Math.round(CALIBRATION[key]*degrees/90);
+}
+function walkDuration(cm){return Math.round(CALIBRATION.walk15cm*cm/15)}
+// Gesture definitions use degrees, centimetres and milliseconds (pauses only).
+const H=(dir,degrees)=>['head',dir,degrees];
+const B=(dir,degrees)=>['body',dir,degrees];
+const W=(dir,cm)=>['walk',dir,cm];
+const P=ms=>['pause','none',ms];
+const GESTURE_LIBRARY={};
+function defineGesture(id,label,moves){
+ const steps=moves.flatMap(([axis,dir,amount])=>{
+ const ms=axis==='pause'?amount:axis==='walk'?walkDuration(amount):turnDuration(axis,dir,amount);
+ if(axis==='pause')return [['pause','none',ms,0]];
+ const motorAxis=axis==='walk'?'body':axis;
+ const pulses=[];
+ for(let left=ms;left>0;left-=CALIBRATION.maxPulseMs)pulses.push([motorAxis,dir,Math.min(left,CALIBRATION.maxPulseMs),CALIBRATED_POWER]);
+ return pulses;
+ });
+ GESTURE_LIBRARY[id]={label,steps};
+}
+// Expressive choreography: change angles/distances here, not motor timings.
+const EXPRESSIVE_GESTURES=[
+ ['head_left','Head left',[H('left',90)]],
+ ['head_right','Head right',[H('right',90)]],
+ ['head_shake','Head shake',[H('left',58),H('right',116),H('left',58)]],
+ ['head_wiggle','Head wiggle',[H('left',45),H('right',90),H('left',90),H('right',45)]],
+ ['head_double_take','Double take',[H('right',90),H('left',90),H('right',116)]],
+ ['head_scan','Head scan',[H('left',58),H('right',116),H('left',58)]],
+ ['head_twitch','Nervous twitch',[H('right',45),H('left',45)]],
+ ['head_spin','Head spin attempt',[H('right',116)]],
+ ['body_wiggle','Body wiggle',[B('left',45),B('right',90),B('left',45)]],
+ ['happy_dance','Happy dance',[B('left',90),B('right',180),H('left',90),W('forward',15),W('back',15),H('right',90),B('left',90)]],
+ ['body_spin','Body spin attempt',[B('right',180)]],
+ ['recoil','Recoil',[W('back',15)]],
+ ['approach','Approach',[W('forward',15)]],
+ ['retreat','Retreat',[W('back',15)]],
+ ['stomp','Stomp',[W('forward',10),W('forward',10),W('forward',10)]],
+ ['search','Search',[H('left',58),B('left',90),H('right',116),B('right',180),H('left',58),B('left',90)]],
+ ['peekaboo','Peekaboo',[B('right',90),P(300),B('left',90)]]
 ];
-for(const [base,axis,dir,amounts,unit,msPerUnit] of MOVEMENT_PRESETS){
+for(const [id,label,moves] of EXPRESSIVE_GESTURES)defineGesture(id,label,moves);
+// Available sizes for each named AI movement.
+const MOVEMENT_PRESETS=[
+ ['walk_forward','body','forward',[5,10,15,30],'cm'],
+ ['walk_backward','body','back',[5,10,15,30],'cm'],
+ ['turn_left','body','left',[15,30,45,90,180],'deg'],
+ ['turn_right','body','right',[15,30,45,90,180],'deg'],
+ ['turn_head_left','head','left',[15,30,45,90],'deg'],
+ ['turn_head_right','head','right',[15,30,45,90],'deg']
+];
+for(const [base,axis,dir,amounts,unit] of MOVEMENT_PRESETS){
  for(const amount of amounts){
- const ms=Math.round(amount*msPerUnit),id=base+'_'+amount;
  const label=(axis==='head'?'Turn head '+dir:dir==='forward'?'Walk forward':dir==='back'?'Walk backward':'Turn body '+dir)+' ~'+amount+(unit==='cm'?' cm':'°');
- GESTURE_LIBRARY[id]={label,steps:[[axis,dir,ms,CALIBRATED_POWER]]};
+ defineGesture(base+'_'+amount,label,[unit==='cm'?W(dir,amount):axis==='head'?H(dir,amount):B(dir,amount)]);
  }
 }
-// A walking step is ten of the original 450 ms forward/backward movements.
 const WALKING_STEP_IDS=['walk_forward_step','walk_backward_step'];
 for(const [id,dir,label] of [[WALKING_STEP_IDS[0],'forward','Walk forward one step'],[WALKING_STEP_IDS[1],'back','Walk backward one step']]){
- GESTURE_LIBRARY[id]={label,steps:Array.from({length:10},()=>['body',dir,450,CALIBRATED_POWER])};
+ defineGesture(id,label,Array.from({length:CALIBRATION.pulsesPerWalkingStep},()=>W(dir,15)));
 }
-// Exaggerated expressive gestures: use visibly distinct, manual-scale pulses.
-const expressiveSteps={
- head_left:[['head','left',700]],
- head_right:[['head','right',700]],
- head_shake:[['head','left',450],['head','right',900],['head','left',450]],
- head_wiggle:[['head','left',350],['head','right',700],['head','left',700],['head','right',350]],
- head_twitch:[['head','right',350],['head','left',350]],
- head_double_take:[['head','right',700],['head','left',700],['head','right',900]],
- head_scan:[['head','left',450],['head','right',900],['head','left',450]],
- head_spin:[['head','right',900]],
- body_wiggle:[['body','left',225],['body','right',450],['body','left',225]],
- happy_dance:[['body','left',450],['body','right',900],['head','left',700],['body','forward',450],['body','back',450],['head','right',700],['body','left',450]],
- recoil:[['body','back',450]],
- approach:[['body','forward',450]],
- retreat:[['body','back',450]],
- stomp:[['body','forward',300],['body','forward',300],['body','forward',300]],
- search:[['head','left',450],['body','left',450],['head','right',900],['body','right',900],['head','left',450],['body','left',450]]
-};
-// Existing gestures were authored against nominal 700ms head and 450ms body quarter-turns.
-for(const [id,steps] of Object.entries(expressiveSteps))GESTURE_LIBRARY[id].steps=steps.map(([axis,dir,ms])=>[axis,dir,(dir==='left'||dir==='right')?turnDuration(axis,dir,ms*90/(axis==='head'?700:450)):ms,CALIBRATED_POWER]);
-// Recalibrate remaining legacy rotations as well.
-for(const id of ['body_spin','peekaboo'])if(!Object.hasOwn(expressiveSteps,id))GESTURE_LIBRARY[id].steps=GESTURE_LIBRARY[id].steps.map(([axis,dir,ms,pct])=>[axis,dir,axis==='body'&&(dir==='left'||dir==='right')?turnDuration(axis,dir,ms*90/450):ms,pct]);
 const ACTION_IDS=Object.fromEntries(Object.entries(GESTURE_LIBRARY).map(([id,v])=>[id,v.label]));
 function usesBody(id){return GESTURE_LIBRARY[id].steps.some(s=>s[0]==='body')}
 function actionAllowed(id,source='requested'){return owned(GESTURE_LIBRARY,id)}
@@ -159,7 +168,7 @@ function promptFor(model){
  'PHYSICAL: Only the allowed movement IDs below are permitted. No raw motor commands. Head and body movements are enabled. Use body motion for suitable expressive gestures, requested moves and invited performances; never autonomously explore unknown real surroundings. Each step permits at most one movement. Spin means a brief timed turn, not a guaranteed full rotation. All AI gestures use calibrated 58% power; vary pulse length rather than motor power.',
  'Allowed sound IDs (phrase): '+Object.entries(PHRASE_IDS).map(([id,label])=>id+'='+label).join('; '),
  'Allowed sound IDs (emotion): '+Object.keys(EMOTIONS).join(', ')+'. neutral is an emotion, never a phrase.',
- 'NAVIGATION: Use walk_forward_5/10/15/30 or walk_backward_5/10/15/30 for approximate centimetres; turn_left_15/30/45/90/180 or turn_right_15/30/45/90/180 to rotate the whole body in place; turn_head_left_15/30/45/90 or turn_head_right_15/30/45/90 for relative head turns. These are timed estimates at fixed 58% power, with separate left/right head-turn calibration and recalibrated body turns, not sensor-confirmed absolute angles or distances. A walking step is now TEN original 15 cm calibrated movements (ten 450 ms pulses), not one small movement. For a request to take one step use walk_forward_step or walk_backward_step; for two steps repeat that preset twice, and for three repeat three times, subject to the 20 second budget. Walking steps are distinct from sequence steps. Do not interpret the old 15 cm preset as a walking step. Use centimetre-based presets for explicitly requested short distances. Only use the longer walking-step presets for explicit requests to walk on a clear floor; do not use them as spontaneous gestures. To turn and walk, use successive body turn and walk steps. Use only IDs actually allowed below. Prefer 45–90 degree head turns and clearly visible expressive gestures in ordinary play; use 15–30 degree turns only when subtle movement is specifically appropriate. For a purposeful body turn prefer 45–90 degrees. The named expressive gestures are intentionally exaggerated. Avoid repeated blind travel. Use only short bounded movements on a clear floor.',
+ 'NAVIGATION: Use walk_forward_5/10/15/30 or walk_backward_5/10/15/30 for approximate centimetres; turn_left_15/30/45/90/180 or turn_right_15/30/45/90/180 to rotate the whole body in place; turn_head_left_15/30/45/90 or turn_head_right_15/30/45/90 for relative head turns. These are timed estimates at fixed 58% power, with separate left/right head-turn calibration and recalibrated body turns, not sensor-confirmed absolute angles or distances. A walking step is now '+CALIBRATION.pulsesPerWalkingStep+' original 15 cm calibrated movements ('+CALIBRATION.pulsesPerWalkingStep+' × '+CALIBRATION.walk15cm+' ms pulses), not one small movement. For a request to take one step use walk_forward_step or walk_backward_step; for two steps repeat that preset twice, and for three repeat three times, subject to the 20 second budget. Walking steps are distinct from sequence steps. Do not interpret the old 15 cm preset as a walking step. Use centimetre-based presets for explicitly requested short distances. Only use the longer walking-step presets for explicit requests to walk on a clear floor; do not use them as spontaneous gestures. To turn and walk, use successive body turn and walk steps. Use only IDs actually allowed below. Prefer 45–90 degree head turns and clearly visible expressive gestures in ordinary play; use 15–30 degree turns only when subtle movement is specifically appropriate. For a purposeful body turn prefer 45–90 degrees. The named expressive gestures are intentionally exaggerated. Avoid repeated blind travel. Use only short bounded movements on a clear floor.',
  'Allowed movement IDs and approximate durations: '+(Object.entries(ACTION_IDS).filter(([id])=>actionAllowed(id)).map(([id,label])=>id+'='+label+' ('+(gestureDuration(id)/1000).toFixed(2)+'s)').join('; ')||'none'),
  'EXAMPLES (illustrative, not actual history):',
  ...examples.flatMap(([input,output])=>['Human: '+input,'Droid: '+output]),
@@ -332,7 +341,7 @@ function renderMovementTests(){
  const parent=$('movementTestGroups');parent.replaceChildren();
  const presetIds=new Set([...WALKING_STEP_IDS,...MOVEMENT_PRESETS.flatMap(([base,axis,dir,amounts])=>amounts.map(n=>base+'_'+n))]);
  const groups=MOVEMENT_PRESETS.map(([base,axis,dir,amounts])=>({title:axis==='head'?'Head turn '+dir:dir==='forward'?'Walk forward':dir==='back'?'Walk backward':'Body turn '+dir,ids:amounts.map(n=>base+'_'+n)}));
- groups.unshift({title:'Walking steps (10 original pulses per step)',ids:WALKING_STEP_IDS});
+ groups.unshift({title:'Walking steps ('+CALIBRATION.pulsesPerWalkingStep+' original pulses per step)',ids:WALKING_STEP_IDS});
  groups.push({title:'Head expressions',ids:Object.keys(GESTURE_LIBRARY).filter(id=>!presetIds.has(id)&&!usesBody(id))},{title:'Body and mixed expressions',ids:Object.keys(GESTURE_LIBRARY).filter(id=>!presetIds.has(id)&&usesBody(id))});
  for(const group of groups){
  const box=document.createElement('div');box.className='movementGroup';const h=document.createElement('h3');h.textContent=group.title;box.append(h);
