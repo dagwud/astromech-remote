@@ -1,0 +1,388 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Tide Lock</title><meta name="description" content="A falling-block puzzle with buoyancy and edge anchoring."><style>
+*{box-sizing:border-box} :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#08151d;color:#e9f6fa;--line:#29434c;--muted:#9db5be;--accent:#75e2e1} body{margin:0;background:radial-gradient(ellipse at 35% 5%,#183842,#08151d 65%);min-height:100dvh} main{max-width:820px;margin:auto;padding:20px 18px 24px} header{display:flex;align-items:center;justify-content:space-between;margin-bottom:17px} h1{font-size:32px;letter-spacing:.12em;line-height:1;margin:0;font-weight:850} h1 span{color:var(--accent)} header p{margin:6px 0 0;color:var(--muted);font-size:14px} button{background:#17313b;border:1px solid #3d5961;color:#f0f9fa;padding:10px 15px;border-radius:9px;font-size:15px;font-weight:650;cursor:pointer;touch-action:manipulation} button:hover{background:#254c59} button:active{transform:translateY(1px)} button:focus-visible,input:focus-visible{outline:2px solid #90f2ea;outline-offset:3px} .layout{display:grid;grid-template-columns:minmax(180px,1fr) 215px;gap:18px;align-items:start}.tank-wrap{min-width:0}.tank{position:relative;border:2px solid #476370;border-radius:11px;overflow:hidden;box-shadow:0 15px 40px #0005;background:#0b202b;max-height:calc(100dvh - 160px);aspect-ratio:2/3;margin:auto}#tank{width:100%;height:100%;display:block;object-fit:contain}.overlay{position:absolute;inset:0;display:grid;place-items:center;background:#071820bd;text-align:center;padding:20px;backdrop-filter:blur(4px)}.overlay[hidden]{display:none}.overlay h2{font-size:clamp(22px,4vw,36px);margin:0 0 10px}.overlay p{color:#c0dbe1;margin:0 0 22px}.primary,.drop{background:#71d7d1;color:#102b30;border-color:#71d7d1}.primary:hover,.drop:hover{background:#a5f1e6}.controls{display:flex;gap:6px;margin-top:10px;justify-content:center}.controls button{flex:1;max-width:86px;padding:7px 0;height:50px;font-size:27px;user-select:none}.controls .drop{font-size:14px;max-width:130px;flex:1.6} aside{display:grid;gap:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metrics div,.panel{background:#122630;border:1px solid var(--line);border-radius:11px;padding:13px}.metrics label{font-size:12px;color:var(--muted);letter-spacing:.11em}.metrics strong{display:block;font-size:27px;font-variant-numeric:tabular-nums} h2{font-size:15px;margin:0 0 12px;color:#e4f5f7}.panel p{font-size:14px;color:var(--muted);line-height:1.65;margin:5px 0 13px}#next{width:100%;height:82px;display:block}.settings label{font-size:14px;display:flex;justify-content:space-between;color:var(--muted);gap:6px}.settings strong{color:var(--accent)} input[type=range]{width:100%;accent-color:#78dcd5;margin:6px 0 15px}.legend{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:13px}.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px}.locked{background:#6fdfd9;box-shadow:inset 0 0 0 2px #215d60}.floating{border:1px dashed #f6ca85;background:#a77548}.stats{margin-top:10px;color:#c5d6db;font-size:13px}.help button{width:100%}kbd{font:inherit;color:#e8faf9;background:#203941;padding:2px 6px;border-radius:4px} @media(max-width:600px){main{padding:12px 10px 20px}h1{font-size:26px}.layout{grid-template-columns:minmax(0,1fr) 115px;gap:8px}.tank{max-height:unset}.metrics{grid-template-columns:1fr;gap:6px}.metrics div,.panel{padding:9px}.metrics strong{font-size:23px}.settings label{flex-wrap:wrap;display:block}.settings strong{float:right}.legend{display:grid;gap:5px}.help{grid-column:1/-1}aside{gap:8px}.controls{gap:4px}.controls button{height:44px}.panel h2{font-size:14px}#next{height:60px}.stats{font-size:12px}}@media(max-width:380px){.layout{grid-template-columns:minmax(0,1fr) 100px}.controls .drop{font-size:12px} .controls button{font-size:22px}} 
+
+/* A near-viewport-height tank, preserving square cells at every size. */
+main{max-width:none;padding:8px 12px 10px}
+header{margin:0 auto 6px;max-width:1100px;min-height:36px}
+h1{font-size:25px}
+header p{display:none}
+header button{padding:6px 12px}
+.layout{grid-template-columns:auto minmax(180px,215px);justify-content:center;gap:12px;align-items:start}
+.tank-wrap{width:max-content;max-width:100%}
+.tank{height:min(calc(100dvh - 106px),calc((100vw - 255px)*1.5));width:auto;max-height:none;aspect-ratio:2/3;margin:0 auto}
+#tank{height:100%;width:100%;object-fit:contain}
+.controls{margin-top:5px;gap:5px}
+.controls button{max-width:none;height:43px;padding:3px 0}
+.controls .drop{max-width:none}
+aside{gap:8px}
+.metrics div,.panel{padding:10px}
+.help p{line-height:1.45}
+@media(max-width:700px){
+ main{padding:5px 6px max(8px,env(safe-area-inset-bottom))}
+ header{margin-bottom:4px;min-height:30px}h1{font-size:21px}
+ header button{font-size:13px;padding:5px 10px}
+ .layout{grid-template-columns:minmax(0,1fr) minmax(0,.62fr);max-width:550px;margin:auto;gap:5px}
+ aside{display:contents}
+ .metrics{grid-column:1;grid-row:1;display:grid;grid-template-columns:1fr 1fr;gap:5px}
+ .metrics div{padding:4px 7px;border-radius:7px;min-width:0}
+ .metrics label{font-size:11px}.metrics strong{font-size:17px;line-height:1.15}
+ .next-panel{grid-column:2;grid-row:1;display:flex;align-items:center;justify-content:space-between;padding:4px 6px;min-width:0;border-radius:7px}
+ .next-panel h2{font-size:12px;margin:0;white-space:nowrap}
+ #next{height:35px;width:65px;max-width:52%;object-fit:contain}
+ .tank-wrap{grid-column:1/-1;grid-row:2;width:100%}
+ .tank{height:min(calc(100dvh - 145px),calc((100vw - 12px)*1.5));width:auto;max-width:100%;border-radius:8px}
+ .controls{gap:5px;margin-top:5px}
+ .controls button{height:42px;font-size:24px}
+ .controls .drop{font-size:14px}
+ .settings,.help{grid-column:1/-1;padding:10px}
+ .settings label{display:flex}
+ .legend{display:flex;gap:12px}
+ .help p{font-size:14px}
+}
+@media(max-height:550px) and (min-width:701px){
+ .tank{height:calc(100dvh - 92px)}
+ header{min-height:28px}
+ h1{font-size:20px}
+ .controls button{height:32px;font-size:20px}
+}
+
+/* Prevent the browser from scrolling or zooming while playing on the tank. */
+#tank{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+#tank:active{cursor:grabbing}
+
+</style></head><body>
+<main><header><div><h1>TIDE<span>LOCK</span></h1><p>Buoyancy puzzle</p></div><button id="restart">Restart</button></header>
+<div class="layout"><section class="tank-wrap"><div class="tank"><canvas id="tank" width="600" height="900" aria-label="Falling block game. Swipe left or right one cell, swipe up to rotate, double tap to drop."></canvas><div id="overlay" class="overlay"><div><h2 id="overlayTitle">Ride the tide.</h2><p id="overlayText">Swipe left or right to move. Swipe up to rotate. Double tap to drop.</p><button id="start" class="primary">Start game</button></div></div></div><div class="controls" aria-label="Game controls"><button data-act="left" aria-label="Move left">‹</button><button data-act="right" aria-label="Move right">›</button><button data-act="rotate" aria-label="Rotate">↻</button><button data-act="down" aria-label="Move down">↓</button><button data-act="drop" class="drop">Release</button></div></section>
+<aside><div class="metrics"><div><label>ROWS</label><strong id="rows">0</strong></div><div><label>SCORE</label><strong id="score">0</strong></div></div><section class="panel next-panel"><h2>Next piece</h2><canvas id="next" width="180" height="112" aria-label="Upcoming piece"></canvas></section><section class="panel settings"><h2>Physics</h2><label for="threshold">Edges to anchor <strong id="thresholdValue">2</strong></label><input id="threshold" type="range" min="1" max="5" value="2"><label for="buoyancy">Buoyancy <strong id="buoyancyValue">1.4×</strong></label><input id="buoyancy" type="range" min="0.7" max="2.3" step="0.1" value="1.4"><div class="legend"><span><i class="locked"></i>Anchored</span><span><i class="floating"></i>Floating</span></div><div id="stats" class="stats">Water 0% · Floating 0</div></section><section class="panel help"><h2>Controls</h2><p>Swipe left or right to move one cell. Swipe up to rotate. Double tap to drop.</p><p><kbd>←</kbd> <kbd>→</kbd> Move<br><kbd>↑</kbd> Rotate<br><kbd>↓</kbd> Lower<br><kbd>Space</kbd> Release</p><p>After each release, pieces float and rotate, then glide into grid positions before the next piece appears. Red edges count towards anchoring: they touch a wall, the floor or an anchored piece. Fill a row with anchored blocks to clear it. All pieces above a cleared row fall before trying to anchor or float again.</p><button id="pause">Pause</button></section></aside></div></main>
+<script>
+"use strict";
+const W=12,H=18,C=50, EPS=1e-6, SETTLE_SECONDS=2.0, SNAP_SECONDS=.48;
+const canvas=document.getElementById('tank'),ctx=canvas.getContext('2d'),preview=document.getElementById('next'),pc=preview.getContext('2d');
+const $=id=>document.getElementById(id);
+// Seven mathematical tetrominoes; retain this prototype's own palette.
+const TYPES=[
+ {cells:[[0,0],[0,1],[0,2],[1,2]],color:'#e0a65e'},
+ {cells:[[1,0],[1,1],[1,2],[0,2]],color:'#7fb8e7'},
+ {cells:[[0,0],[1,0],[2,0],[3,0]],color:'#b8a2ea'},
+ {cells:[[0,0],[1,0],[0,1],[1,1]],color:'#e5cd79'},
+ {cells:[[0,0],[1,0],[2,0],[1,1]],color:'#82d6db'},
+ {cells:[[1,0],[2,0],[0,1],[1,1]],color:'#7fcfa8'},
+ {cells:[[0,0],[1,0],[1,1],[2,1]],color:'#e4948e'}
+];
+const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+let fixed=[],floating=[],active=null,next=null,bag=[],rows=0,score=0,water=H,waterVisual=H,threshold=2,buoyancy=1.4,running=false,paused=false,over=false,clock=0,fall=0,spawnDelay=0,settling=false,snapping=false,snapTime=0,sinkPlan=null,sinkElapsed=0,last=0;
+const key=(x,y)=>x+','+y;
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const grid=()=>{let m=new Map();for(const p of fixed) for(const c of p.cells)m.set(key(...c),p);return m};
+const rotate=c=>c.map(([x,y])=>[-y,x]);
+function normalized(c){let x=Math.min(...c.map(p=>p[0])),y=Math.min(...c.map(p=>p[1]));return c.map(p=>[p[0]-x,p[1]-y])}
+function drawType(){if(!bag.length){bag=TYPES.slice();for(let i=bag.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[bag[i],bag[j]]=[bag[j],bag[i]]}}return bag.pop()}
+function reset(){fixed=[];floating=[];active=null;bag=[];next=drawType();score=rows=0;water=waterVisual=H;clock=fall=spawnDelay=0;settling=false;snapping=false;snapTime=0;sinkPlan=null;sinkElapsed=0;over=false;paused=false;running=true;$('overlay').hidden=true;$('pause').textContent='Pause';spawn();refresh()}
+function spawn(){const t=next;next=drawType();active={cells:t.cells.map(c=>c.slice()),color:t.color,x:Math.floor((W-1-Math.max(...t.cells.map(c=>c[0])))/2),y:0};fall=0;if(!valid(active,active.x,active.y,active.cells)){finish()}refresh()}
+function makeBody(cells,color){let x=cells.reduce((s,c)=>s+c[0]+.5,0)/cells.length,y=cells.reduce((s,c)=>s+c[1]+.5,0)/cells.length;let local=cells.map(c=>[c[0]+.5-x,c[1]+.5-y]);return {x,y,a:0,vx:(Math.random()-.5)*.45,vy:0,w:(Math.random()-.5)*.6,local,color,m:local.length,I:local.reduce((s,[a,b])=>s+a*a+b*b+1/6,0)}}
+function centers(b){let co=Math.cos(b.a),si=Math.sin(b.a);return b.local.map(([x,y])=>[b.x+x*co-y*si,b.y+x*si+y*co])}
+function box(x,y,a=0){return {x,y,a,u:[Math.cos(a),Math.sin(a)],v:[-Math.sin(a),Math.cos(a)]}}
+function dot(a,b){return a[0]*b[0]+a[1]*b[1]}
+function sat(A,B){let d=[B.x-A.x,B.y-A.y],depth=Infinity,n=null;for(const axis of [A.u,A.v,B.u,B.v]){let r=.5*(Math.abs(dot(A.u,axis))+Math.abs(dot(A.v,axis))+Math.abs(dot(B.u,axis))+Math.abs(dot(B.v,axis))),p=dot(d,axis),o=r-Math.abs(p);if(o<=.00001)return null;if(o<depth){depth=o;n=p<0?[-axis[0],-axis[1]]:axis}}return {depth,n,point:[(A.x+B.x)/2,(A.y+B.y)/2]}}
+function occupied(a,x=a.x,y=a.y,c=a.cells){return c.map(([i,j])=>[i+x,j+y])}
+function valid(a,x,y,c){const m=grid();for(const [i,j] of occupied(a,x,y,c)){if(i<0||i>=W||j>=H||j<0||m.has(key(i,j)))return false;let A=box(i+.5,j+.5);for(const b of floating){for(const [bx,by] of centers(b))if(Math.abs(bx-A.x)<1.5&&Math.abs(by-A.y)<1.5&&sat(A,box(bx,by,b.a)))return false}}return true}
+function contactEdges(cells,map){
+  const own=new Set(cells.map(c=>key(...c))),edges=[];
+  for(const [x,y] of cells)for(const [dx,dy] of dirs){
+    const i=x+dx,j=y+dy,k=key(i,j);
+    if(!own.has(k)&&(i<0||i>=W||j>=H||map.has(k)))edges.push({x,y,dx,dy});
+  }
+  return edges;
+}
+function contacts(cells,map){return contactEdges(cells,map).length}
+function drawContactEdges(cells,map,offset=0){
+  ctx.save();
+  ctx.strokeStyle='#ff424b';ctx.lineWidth=5;ctx.lineCap='round';
+  ctx.beginPath();
+  for(const {x,y,dx,dy} of contactEdges(cells,map)){
+    // A line on the actual supporting face; inset at the tank rim to avoid clipping.
+    const px=(x+.5+dx*.46)*C,py=(y+.5+dy*.46+offset)*C;
+    ctx.moveTo(px-dy*C*.38,py+dx*C*.38);
+    ctx.lineTo(px+dy*C*.38,py-dx*C*.38);
+  }
+  ctx.stroke();ctx.restore();
+}
+function legal(cells,map){return cells.every(([x,y])=>x>=0&&x<W&&y>=0&&y<H&&!map.has(key(x,y)))}
+function waterline(){let top=H;for(const p of fixed)for(const [,y] of p.cells)top=Math.min(top,y);for(const b of floating){let ext=.5*(Math.abs(Math.cos(b.a))+Math.abs(Math.sin(b.a)));for(const [,y] of centers(b))top=Math.min(top,y-ext)}water=clamp(top,0,H)}
+function place(){if(!active)return;let cells=occupied(active),m=grid(),p={cells,color:active.color};if(contacts(cells,m)>=threshold){fixed.push(p);score+=10}else floating.push(makeBody(cells,p.color));active=null;waterline();clearRows();beginSettle();refresh()}
+function action(a){if(!running||paused||over||!active)return;const p=active;if(a==='left'||a==='right'){let x=p.x+(a==='left'?-1:1);if(valid(p,x,p.y,p.cells))p.x=x}else if(a==='rotate'){let c=normalized(rotate(p.cells));for(const [dx,dy] of [[0,0],[-1,0],[1,0],[-2,0],[2,0],[0,-1]])if(valid(p,p.x+dx,p.y+dy,c)){p.cells=c;p.x+=dx;p.y+=dy;break}}else if(a==='down'){if(valid(p,p.x,p.y+1,p.cells))p.y++;else place();fall=0}else if(a==='drop'){while(valid(p,p.x,p.y+1,p.cells))p.y++;place()}}
+function split(cells){const remain=new Map(cells.map(c=>[key(...c),c])),out=[];while(remain.size){let c=remain.values().next().value,q=[c],comp=[];remain.delete(key(...c));while(q.length){let v=q.pop();comp.push(v);for(const [dx,dy] of dirs){let k=key(v[0]+dx,v[1]+dy);if(remain.has(k)){q.push(remain.get(k));remain.delete(k)}}}out.push(comp)}return out}
+function releaseWeak(afterClear=false){
+  let changed=true;
+  while(changed){
+    changed=false;let m=grid();
+    for(let i=fixed.length-1;i>=0;i--){
+      let p=fixed[i];
+      if(contacts(p.cells,m)<threshold){
+        fixed.splice(i,1);
+        for(const c of p.cells)m.delete(key(...c));
+        const b=makeBody(p.cells,p.color);
+        b.wasAnchored=true;
+        if(afterClear)b.needsSink=true;
+        floating.push(b);changed=true;
+      }
+    }
+  }
+}
+function clearRows(){
+  let m=grid(),full=[];
+  for(let y=0;y<H;y++){
+    let all=true;for(let x=0;x<W;x++)if(!m.has(key(x,y)))all=false;
+    if(all)full.push(y);
+  }
+  if(!full.length)return false;
+  const lowestCleared=Math.max(...full);
+  fixed=fixed.flatMap(p=>split(p.cells.filter(c=>!full.includes(c[1]))).map(cells=>({cells,color:p.color})));
+  // Every surviving component above a dissolved row is released, even if
+  // it still touches a wall or another formerly fixed piece.
+  const remaining=[];
+  for(const p of fixed){
+    if(p.cells.some(([,y])=>y<lowestCleared)){
+      const b=makeBody(p.cells,p.color);
+      b.needsSink=true;b.wasAnchored=true;floating.push(b);
+    }else remaining.push(p);
+  }
+  fixed=remaining;
+  for(const b of floating){
+    if(bodyCells(b).some(([,y])=>y<lowestCleared))b.needsSink=true;
+  }
+  rows+=full.length;score+=100*full.length*full.length;
+  releaseWeak(true);waterline();refresh();return true;
+}
+function impulse(b,other,n,contact,depth){let inv=1/b.m,oinv=other?1/other.m:0;let rx=contact[0]-b.x,ry=contact[1]-b.y,ox=other?contact[0]-other.x:0,oy=other?contact[1]-other.y:0;
+let amount=Math.max(0,depth-.005)*.7/(inv+oinv);b.x-=n[0]*amount*inv;b.y-=n[1]*amount*inv;if(other){other.x+=n[0]*amount*oinv;other.y+=n[1]*amount*oinv}
+let vx=b.vx-b.w*ry,vy=b.vy+b.w*rx,ovx=other?other.vx-other.w*oy:0,ovy=other?other.vy+other.w*ox:0,rel=(vx-ovx)*n[0]+(vy-ovy)*n[1];if(rel<=0)return;let cross=rx*n[1]-ry*n[0],ocross=ox*n[1]-oy*n[0];let j=rel*1.03/(inv+oinv+cross*cross/b.I+(other?ocross*ocross/other.I:0));b.vx-=j*n[0]*inv;b.vy-=j*n[1]*inv;b.w-=j*cross/b.I;if(other){other.vx+=j*n[0]*oinv;other.vy+=j*n[1]*oinv;other.w+=j*ocross/other.I}}
+function collisions(b,others,m){let ext=.5*(Math.abs(Math.cos(b.a))+Math.abs(Math.sin(b.a)));for(const [x,y] of centers(b)){if(x-ext<0)impulse(b,null,[-1,0],[x-ext,y],ext-x);if(x+ext>W)impulse(b,null,[1,0],[x+ext,y],x+ext-W);if(y+ext>H)impulse(b,null,[0,1],[x,y+ext],y+ext-H);if(y-ext<0)impulse(b,null,[0,-1],[x,y-ext],ext-y);let A=box(x,y,b.a);for(let i=Math.floor(x-1.3);i<=Math.floor(x+1.3);i++)for(let j=Math.floor(y-1.3);j<=Math.floor(y+1.3);j++)if(m.has(key(i,j))){let s=sat(A,box(i+.5,j+.5));if(s)impulse(b,null,s.n,s.point,s.depth)}for(const o of others)for(const [ox,oy] of centers(o))if(Math.abs(x-ox)<1.5&&Math.abs(y-oy)<1.5){let s=sat(A,box(ox,oy,o.a));if(s)impulse(b,o,s.n,s.point,s.depth)}}}
+// Floating pieces keep their grid pose while a player controls the next piece.
+// Remember their legal starting cells so a crowded tank always has a valid snap.
+function bodyCells(b){return centers(b).map(([x,y])=>[Math.round(x-.5),Math.round(y-.5)])}
+// Idle bobbing is only a display offset, keeping contact tests grid-exact.
+function bobOffset(b){
+  if(b.bobStart===undefined)return 0;
+  const elapsed=Math.max(0,clock-b.bobStart);
+  const phase=(b.bobPhase??0);
+  let offset=.065*Math.min(1,elapsed*2.5)*Math.sin(elapsed*2.65+phase);
+  const cells=bodyCells(b);
+  return clamp(offset,-Math.min(...cells.map(c=>c[1])),H-1-Math.max(...cells.map(c=>c[1])));
+}
+function displayOffset(b){
+  if(!settling)return bobOffset(b);
+  return (b.initialBob??0)*Math.max(0,1-(clock-(b.settleStarted??clock))/.24);
+}
+// Resolve gravity on the grid before applying buoyancy after a line clear.
+// All pieces above any cleared row descend, including formerly anchored ones.
+// Defer anchoring until every falling piece is physically blocked.
+function planSink(){
+  const candidates=floating.filter(b=>b.needsSink);
+  if(!candidates.length)return false;
+  const occupied=grid();
+  for(const b of floating)for(const c of bodyCells(b))occupied.set(key(...c),b);
+  const drops=candidates.map(b=>({b,from:b.y,to:b.y,cells:bodyCells(b)}));
+  let changed=true;
+  while(changed){
+    changed=false;
+    // Lower pieces descend first, making room for pieces above.
+    drops.sort((a,b)=>Math.max(...b.cells.map(c=>c[1]))-Math.max(...a.cells.map(c=>c[1])));
+    for(const d of drops){
+      const down=d.cells.map(([x,y])=>[x,y+1]);
+      for(const c of d.cells)occupied.delete(key(...c));
+      if(legal(down,occupied)){
+        d.cells=down;d.to++;changed=true;
+      }
+      for(const c of d.cells)occupied.set(key(...c),d.b);
+    }
+  }
+  const distance=Math.max(...drops.map(d=>d.to-d.from));
+  sinkPlan={drops,duration:clamp(distance*.10,.12,.95)};
+  sinkElapsed=0;
+  return true;
+}
+function startFloat(){
+  spawnDelay=floating.length?SETTLE_SECONDS:.15;
+  for(const b of floating){
+    b.startCells=bodyCells(b);
+    b.vx=(Math.random()-.5)*.6;b.vy=0;b.w=(Math.random()-.5)*1.2;
+  }
+  refresh();
+}
+function beginSettle(){
+  settling=true;snapping=false;snapTime=0;sinkPlan=null;sinkElapsed=0;
+  for(const b of floating){
+    b.initialBob=bobOffset(b);b.settleStarted=clock;
+  }
+  if(planSink())refresh();else startFloat();
+}
+function advanceSink(dt){
+  sinkElapsed=Math.min(sinkPlan.duration,sinkElapsed+dt);
+  const t=sinkElapsed/sinkPlan.duration,e=t*t*(3-2*t);
+  for(const d of sinkPlan.drops)d.b.y=d.from+(d.to-d.from)*e;
+  if(t<1)return;
+  for(const d of sinkPlan.drops){
+    d.b.y=d.to;delete d.b.needsSink;
+    d.b.vx=d.b.vy=d.b.w=0;
+  }
+  sinkPlan=null;
+  anchorSettled();
+  clearRows();waterline();
+  // Re-anchoring can complete another row; give the next wave the same chance.
+  if(planSink())refresh();else startFloat();
+}
+function planSnapFloating(){
+  const occupied=grid();
+  // Reserve every original position until its owner has been snapped.
+  for(const b of floating)for(const c of b.startCells)occupied.set(key(...c),b);
+  for(const b of floating){
+    for(const c of b.startCells)occupied.delete(key(...c));
+    let best=null,cost=Infinity;
+    const nearest=Math.round(b.a/(Math.PI/2));
+    for(let turn=nearest-1;turn<=nearest+2;turn++){
+      const a=turn*Math.PI/2,co=Math.cos(a),si=Math.sin(a),first=b.local[0];
+      const dx=first[0]*co-first[1]*si,dy=first[0]*si+first[1]*co;
+      const offsets=b.local.map(([x,y])=>[Math.round((x-first[0])*co-(y-first[1])*si),Math.round((x-first[0])*si+(y-first[1])*co)]);
+      const angleCost=.8*(a-b.a)**2;
+      for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+        const cx=x+.5-dx,cy=y+.5-dy,candidateCost=(cx-b.x)**2+(cy-b.y)**2+angleCost;
+        if(candidateCost>=cost)continue;
+        const cells=offsets.map(([i,j])=>[x+i,y+j]);
+        if(!legal(cells,occupied))continue;
+        best={x:cx,y:cy,a,cells};cost=candidateCost;
+      }
+    }
+    // The reserved starting pose guarantees at least one legal candidate.
+    if(!best)throw Error('No legal grid pose for floating piece');
+    // Freeze the physics pose and smoothly interpolate to the reserved grid pose.
+    b.snap={from:{x:b.x,y:b.y,a:b.a},to:best};
+    b.vx=b.vy=b.w=0;
+    for(const c of best.cells)occupied.set(key(...c),b);
+  }
+}
+function anchorSettled(){
+  // A newly anchored piece can provide the remaining support for another.
+  let m=grid(),changed=true;
+  while(changed){
+    changed=false;
+    floating=floating.filter(b=>{
+      const cells=bodyCells(b);
+      if(contacts(cells,m)<threshold)return true;
+      const p={cells,color:b.color};fixed.push(p);
+      for(const c of cells)m.set(key(...c),p);
+      if(!b.wasAnchored)score+=10;changed=true;return false;
+    });
+  }
+}
+function completeSettle(){
+  for(const b of floating){
+    if(b.snap){const {x,y,a}=b.snap.to;b.x=x;b.y=y;b.a=a}
+    delete b.snap;delete b.startCells;delete b.initialBob;delete b.settleStarted;delete b.bobStart;
+  }
+  releaseWeak();anchorSettled();const cleared=clearRows();waterline();
+  if(cleared&&floating.length){beginSettle();return}
+  // Start the bob at zero amplitude, so exact grid alignment is not disturbed.
+  for(const b of floating){b.bobStart=clock;b.bobPhase=b.x*.83+b.y*.42}
+  settling=false;snapping=false;spawn();
+}
+function step(dt){
+  clock+=dt;
+  if(active){
+    fall+=dt;if(fall>.72){fall=0;action('down')}
+    return;
+  }
+  if(!settling)return;
+  if(sinkPlan){advanceSink(dt);return}
+  if(snapping){
+    snapTime=Math.min(SNAP_SECONDS,snapTime+dt);
+    const t=snapTime/SNAP_SECONDS,e=t*t*(3-2*t);
+    for(const b of floating){
+      const {from,to}=b.snap;
+      b.x=from.x+(to.x-from.x)*e;
+      b.y=from.y+(to.y-from.y)*e;
+      b.a=from.a+(to.a-from.a)*e;
+    }
+    if(t>=1)completeSettle();
+    return;
+  }
+  let m=grid();
+  for(const b of floating){
+    let uy=0,t=0;
+    for(const [x,y] of centers(b)){
+      let fraction=clamp(y+.5-water,0,1),force=16*buoyancy*fraction;
+      uy+=force;t-=(x-b.x)*force;
+    }
+    b.vy+=(16-uy/b.m)*dt;b.vx+=Math.sin(clock*1.7+b.y*.6+b.x)*.65*dt;
+    b.w+=(t/b.I+Math.sin(clock*1.1+b.x)*.08)*dt;
+    b.vx*=Math.exp(-1.8*dt);b.vy*=Math.exp(-1.55*dt);b.w*=Math.exp(-2*dt);
+    b.x+=b.vx*dt;b.y+=b.vy*dt;b.a+=b.w*dt;
+  }
+  for(let pass=0;pass<3;pass++)for(let i=0;i<floating.length;i++)collisions(floating[i],floating.slice(i+1),m);
+  spawnDelay-=dt;
+  if(spawnDelay<=0){
+    if(floating.length){planSnapFloating();snapping=true;snapTime=0;}else completeSettle();
+  }
+}
+function finish(){over=true;active=null;$('overlayTitle').textContent='Tank blocked';$('overlayText').textContent=rows+' rows cleared · '+score+' points';$('start').textContent='Play again';$('overlay').hidden=false}
+function tile(g,x,y,sz,color,state){let pad=1.8;g.fillStyle=color;g.fillRect(x+pad,y+pad,sz-2*pad,sz-2*pad);g.fillStyle='rgba(255,255,255,.20)';g.fillRect(x+pad,y+pad,sz-2*pad,4);g.fillStyle='rgba(0,0,0,.18)';g.fillRect(x+pad,y+sz-6,sz-2*pad,4);if(state==='fixed'){g.strokeStyle='rgba(4,45,50,.55)';g.lineWidth=2;g.strokeRect(x+6,y+6,sz-12,sz-12);g.fillStyle='rgba(9,49,55,.55)';g.beginPath();g.arc(x+sz/2,y+sz/2,3.5,0,Math.PI*2);g.fill()}if(state==='floating'){g.strokeStyle='rgba(255,255,255,.8)';g.lineWidth=1.5;g.setLineDash([4,4]);g.strokeRect(x+5,y+5,sz-10,sz-10);g.setLineDash([])}}
+function refresh(){$('score').textContent=score;$('rows').textContent=rows;$('stats').textContent='Water '+Math.round((H-water)*100/H)+'% · Floating '+floating.length+(sinkPlan?' · Sinking…':settling?' · Settling…':'');pc.clearRect(0,0,180,112);if(next){let c=next.cells,k=23,w=Math.max(...c.map(p=>p[0]))+1,h=Math.max(...c.map(p=>p[1]))+1;for(const [x,y] of c)tile(pc,(180-w*k)/2+x*k,(112-h*k)/2+y*k,k,next.color,'')}}
+function render(dt){waterVisual+=(water-waterVisual)*Math.min(1,dt*6);ctx.clearRect(0,0,W*C,H*C);let grad=ctx.createLinearGradient(0,0,0,H*C);grad.addColorStop(0,'#102c3b');grad.addColorStop(1,'#071b27');ctx.fillStyle=grad;ctx.fillRect(0,0,W*C,H*C);ctx.strokeStyle='rgba(132,185,203,.11)';ctx.lineWidth=1;ctx.beginPath();for(let x=1;x<W;x++){ctx.moveTo(x*C,0);ctx.lineTo(x*C,H*C)}for(let y=1;y<H;y++){ctx.moveTo(0,y*C);ctx.lineTo(W*C,y*C)}ctx.stroke();
+if(waterVisual<H-.01){let y=waterVisual*C;ctx.beginPath();ctx.moveTo(0,H*C);ctx.lineTo(0,y);for(let x=0;x<=W*C;x+=5)ctx.lineTo(x,y+3*Math.sin(x*.033+clock*2.1)+1.4*Math.sin(x*.079-clock*1.7));ctx.lineTo(W*C,H*C);ctx.closePath();let wg=ctx.createLinearGradient(0,y,0,H*C);wg.addColorStop(0,'rgba(32,158,190,.52)');wg.addColorStop(1,'rgba(9,95,151,.30)');ctx.fillStyle=wg;ctx.fill();ctx.beginPath();for(let x=0;x<=W*C;x+=5){let yy=y+3*Math.sin(x*.033+clock*2.1)+1.4*Math.sin(x*.079-clock*1.7);x?ctx.lineTo(x,yy):ctx.moveTo(x,yy)}ctx.strokeStyle='#69d8ee';ctx.lineWidth=2;ctx.stroke()}
+for(const p of fixed)for(const [x,y] of p.cells)tile(ctx,x*C,y*C,C,p.color,'fixed');
+for(const b of floating){ctx.save();ctx.translate(b.x*C,(b.y+displayOffset(b))*C);ctx.rotate(b.a);for(const [x,y] of b.local)tile(ctx,(x-.5)*C,(y-.5)*C,C,b.color,'floating');ctx.restore()}
+if(active){let g=active.y;while(valid(active,active.x,g+1,active.cells))g++;if(g!==active.y){ctx.strokeStyle='#b1e3ee70';ctx.lineWidth=2;for(const [x,y] of occupied(active,active.x,g))ctx.strokeRect(x*C+5,y*C+5,C-10,C-10)}for(const [x,y] of occupied(active))tile(ctx,x*C,y*C,C,active.color,'active')}
+const supports=grid();
+for(const p of fixed)drawContactEdges(p.cells,supports);
+if(!settling){for(const b of floating)drawContactEdges(bodyCells(b),supports,bobOffset(b))}
+if(active)drawContactEdges(occupied(active),supports);
+}
+function frame(now){let dt=Math.min(.05,(now-(last||now))/1000);last=now;if(running&&!paused&&!over){let n=Math.max(1,Math.ceil(dt/.0125));for(let i=0;i<n&&!over;i++)step(dt/n)}render(dt);requestAnimationFrame(frame)}
+$('start').onclick=reset;$('restart').onclick=reset;$('pause').onclick=()=>{if(!running||over)return;paused=!paused;$('pause').textContent=paused?'Resume':'Pause'};
+$('threshold').oninput=e=>{threshold=+e.target.value;$('thresholdValue').textContent=threshold;if(running&&!settling){releaseWeak();waterline();refresh()}};
+$('buoyancy').oninput=e=>{buoyancy=+e.target.value;$('buoyancyValue').textContent=buoyancy.toFixed(1)+'×'};
+const keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'rotate',ArrowDown:'down',' ':'drop'};
+window.addEventListener('keydown',e=>{if(e.target instanceof HTMLInputElement||e.target instanceof HTMLButtonElement&&e.code==='Space')return;if(keys[e.key]){e.preventDefault();if(!e.repeat||['left','right','down'].includes(keys[e.key]))action(keys[e.key])}else if(e.key.toLowerCase()==='p')$('pause').click()});
+for(const b of document.querySelectorAll('[data-act]')){let delay=null,repeat=null;const stop=()=>{clearTimeout(delay);clearInterval(repeat);delay=repeat=null};b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);action(b.dataset.act);if(['left','right','down'].includes(b.dataset.act))delay=setTimeout(()=>repeat=setInterval(()=>action(b.dataset.act),80),220)});for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,stop);b.addEventListener('click',e=>{if(e.detail===0)action(b.dataset.act)})}
+// One gesture, one action. Single taps are inert; two nearby taps drop.
+function attachTankGestures(target){
+  const TAP_DELAY=265, TAP_SLOP=12, SWIPE_MIN=20, TAP_MAX_MS=400;
+  let tracking=null,pending=null;
+  const playable=piece=>running&&!paused&&!over&&piece&&active===piece;
+  target.addEventListener('pointerdown',e=>{
+    if(e.isPrimary===false||e.button!==0||tracking||!playable(active))return;
+    e.preventDefault();
+    tracking={id:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now(),distance:0,piece:active};
+    target.setPointerCapture(e.pointerId);
+  });
+  target.addEventListener('pointermove',e=>{
+    if(!tracking||tracking.id!==e.pointerId)return;
+    tracking.distance=Math.max(tracking.distance,Math.hypot(e.clientX-tracking.x,e.clientY-tracking.y));
+  });
+  target.addEventListener('pointerup',e=>{
+    if(!tracking||tracking.id!==e.pointerId)return;
+    const start=tracking;tracking=null;
+    if(!playable(start.piece)){pending=null;return}
+    const dx=e.clientX-start.x,dy=e.clientY-start.y,now=performance.now();
+    if(Math.abs(dx)>=SWIPE_MIN&&Math.abs(dx)>Math.abs(dy)*1.25){
+      pending=null;action(dx<0?'left':'right');return;
+    }
+    if(dy<=-SWIPE_MIN&&-dy>Math.abs(dx)*1.25){
+      pending=null;action('rotate');return;
+    }
+    if(Math.max(start.distance,Math.hypot(dx,dy))>TAP_SLOP||now-start.time>TAP_MAX_MS){pending=null;return}
+    if(pending&&pending.piece===start.piece&&now-pending.time<=TAP_DELAY&&
+       Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<=45){
+      pending=null;action('drop');return;
+    }
+    pending={piece:start.piece,x:e.clientX,y:e.clientY,time:now};
+  });
+  for(const type of ['pointercancel','lostpointercapture']){
+    target.addEventListener(type,e=>{if(tracking?.id===e.pointerId){tracking=null;pending=null}});
+  }
+  target.addEventListener('contextmenu',e=>e.preventDefault());
+}
+attachTankGestures(canvas);
+next=drawType();refresh();requestAnimationFrame(frame);
+
+</script></body></html>
