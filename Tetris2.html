@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tideworks — Floating construction puzzle</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#071b26;color:#eaf7f8;--cyan:#82e0dc;--gold:#ffca70;--muted:#a6bec7}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at top,#173d49,#071b26 65%)}main{max-width:1000px;margin:auto;padding:10px 12px 18px}header{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:0 auto 8px}h1{font-size:23px;letter-spacing:.07em;margin:0;color:#eaf7f8}h1 span{color:var(--cyan)}button{font:inherit;font-weight:650;background:#173743;color:#eaf7f8;border:1px solid #40616b;border-radius:9px;padding:9px 11px;cursor:pointer;touch-action:manipulation}button:active{transform:translateY(1px)}button:disabled{opacity:.38;cursor:default}button:focus-visible,canvas:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.primary{background:var(--cyan);color:#102b34;border-color:var(--cyan)}.layout{display:grid;grid-template-columns:auto minmax(215px,270px);justify-content:center;gap:12px}.tankWrap{min-width:0}.tank{height:min(calc(100dvh - 114px),calc((100vw - 307px)*1.5));aspect-ratio:2/3;position:relative;margin:auto;overflow:hidden;border:2px solid #52747e;border-radius:10px;background:#11303d;box-shadow:0 12px 30px #0005}#board{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}.controls{display:flex;gap:6px;margin-top:7px}.controls button{flex:1;font-size:20px;padding:7px 0}.controls .primary{flex:1.6;font-size:15px}.panel{background:#102a36;border:1px solid #32515e;border-radius:10px;padding:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:7px}.metric{background:#102a36;border:1px solid #32515e;border-radius:9px;padding:8px}.metric small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.metric strong{font-size:23px;font-variant-numeric:tabular-nums}aside{display:grid;align-content:start;gap:9px}h2{font-size:15px;margin:0 0 6px}p{font-size:13px;line-height:1.45;color:var(--muted);margin:5px 0 9px}#editor{width:100%;height:170px;display:block;touch-action:none;background:#0b202c;border-radius:7px;cursor:pointer}.editorActions{display:flex;gap:6px;margin-top:7px}.editorActions button{flex:1;font-size:12px;padding:7px 3px}.key{color:var(--gold)}.status{color:var(--cyan);min-height:1.4em;font-size:13px;font-weight:650}.status.danger{color:#ff9583}.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#061721c9;padding:20px;backdrop-filter:blur(3px)}.overlay[hidden]{display:none}.overlay h2{font-size:26px}.overlay p{font-size:15px}
+@media(max-width:700px){main{padding:7px 7px 15px}header{margin-bottom:5px}h1{font-size:19px}header button{padding:6px 10px;font-size:13px}.layout{display:flex;flex-direction:column;gap:6px;max-width:530px;margin:auto}aside{display:contents}.metrics{order:-3;grid-template-columns:repeat(3,1fr);gap:5px}.metric{padding:4px 8px}.metric strong{font-size:19px}.tankWrap{order:-2}.tank{height:min(calc(100dvh - 310px),calc((100vw - 14px)*1.5));min-height:220px;max-width:100%}.controls{margin-top:5px}.controls button{height:39px;padding:3px 0}.cementPanel{order:-1;display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:8px}.cementPanel h2,.cementPanel p,.cementPanel .status,.editorActions{grid-column:2}.cementPanel h2{grid-row:1}.cementPanel p{grid-row:2;margin:0}.cementPanel .status{grid-row:3}.cementPanel #editor{grid-column:1;grid-row:1/5;height:125px}.editorActions{grid-row:4;margin:0}.help{padding:8px}}
+</style>
+</head>
+<body><main>
+<header><h1>TIDE<span>WORKS</span></h1><button id="restart">Restart</button></header>
+<div class="layout">
+<section class="tankWrap"><div class="tank"><canvas id="board" width="600" height="900" aria-label="Floating construction tank. Tap or drag to position your next piece." tabindex="0"></canvas><div id="overlay" class="overlay" hidden><div><h2>Seabed reached</h2><p id="result"></p><button id="again" class="primary">Play again</button></div></div></div>
+<div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
+<aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">12.0</strong></div></div>
+<section class="panel cementPanel"><h2>Prepare next piece</h2><p>Tap an outside edge to toggle <span class="key">cement</span>. Rotate and position it, then drop.</p><canvas id="editor" width="440" height="320" tabindex="0" aria-label="Piece cement editor"></canvas><div id="status" class="status" role="status">Choose edges</div><div class="editorActions"><button id="all">Cement all</button><button id="none">Clear</button></div></section>
+<section class="panel help"><h2>Keep it afloat</h2><p>Cement on either touching edge forms a permanent rigid bond. Cement contacting a wall pins the structure. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
+<script>
+"use strict";
+const W=12,H=18,SURFACE=6,C=50,DENSITY=.88,G=14,DT=1/120,EPS=1e-7;
+const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
+const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f9c'];
+const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
+const $=id=>document.getElementById(id);
+const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
+let bodies=[],bonds=[],pins=new Set(),bag=[],piece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,editorHit=[],rowTimer=0;
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const dot=(a,b)=>a.x*b.x+a.y*b.y;
+const cross=(a,b)=>a.x*b.y-a.y*b.x;
+const V=(x,y)=>({x,y});
+const add=(a,b)=>V(a.x+b.x,a.y+b.y);
+const sub=(a,b)=>V(a.x-b.x,a.y-b.y);
+const mul=(a,s)=>V(a.x*s,a.y*s);
+const rot=(a,t)=>V(a.x*Math.cos(t)-a.y*Math.sin(t),a.x*Math.sin(t)+a.y*Math.cos(t));
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const pos=b=>V(b.x,b.y);
+function world(b,c){return {...c,...add(pos(b),rot(c,b.a)),a:c.a+b.a,body:b}}
+function worlds(b){return b.cells.map(c=>world(b,c))}
+function ext(a){return (Math.abs(Math.cos(a))+Math.abs(Math.sin(a)))/2}
+function makeBody(cells,v=V(0,0),w=0){
+  const x=cells.reduce((s,c)=>s+c.x,0)/cells.length,y=cells.reduce((s,c)=>s+c.y,0)/cells.length;
+  const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],color:c.color}));
+  return {x,y,a:0,vx:v.x,vy:v.y,w,cells:local,m:cells.length*DENSITY,I:DENSITY*local.reduce((s,c)=>s+c.x*c.x+c.y*c.y+1/6,0),pinned:local.some(c=>pins.has(c.id))};
+}
+function link(a,b){if(a!==b&&!bonds.some(e=>e[0]===a&&e[1]===b||e[0]===b&&e[1]===a))bonds.push([a,b])}
+function nextPiece(){
+  if(!bag.length){bag=SHAPES.map((_,i)=>i);for(let i=bag.length-1;i>0;i--){let j=Math.random()*(i+1)|0;[bag[i],bag[j]]=[bag[j],bag[i]]}}
+  let i=bag.pop(),cells=SHAPES[i].map(([x,y])=>({x,y,cement:[false,false,false,false]}));
+  piece={cells,color:COLORS[i],col:Math.floor((W-Math.max(...cells.map(c=>c.x))-1)/2)};
+  updateUI();drawEditor();
+}
+function exposed(c,d){let [dx,dy]=DIR[d];return !piece.cells.some(q=>q.x===c.x+dx&&q.y===c.y+dy)}
+function rotatePiece(){
+  if(!piece||over||settling>0)return;
+  const c=piece.cells.map(q=>({x:-q.y,y:q.x,cement:[q.cement[3],q.cement[0],q.cement[1],q.cement[2]]}));
+  const x=Math.min(...c.map(q=>q.x)),y=Math.min(...c.map(q=>q.y));
+  piece.cells=c.map(q=>({...q,x:q.x-x,y:q.y-y}));setCol(piece.col);drawEditor();
+}
+function setCol(x){if(piece)piece.col=clamp(Math.round(x),0,W-1-Math.max(...piece.cells.map(c=>c.x)))}
+function cementAll(on){if(over||settling>0||!piece)return;piece.cells.forEach(c=>c.cement=c.cement.map((_,d)=>on&&exposed(c,d)));drawEditor()}
+function drop(){
+  if(!piece||over||settling>0)return;
+  // Enter from above the tank if a structure extends beyond its rim.
+  const top=Math.min(0,...bodies.flatMap(b=>worlds(b).map(c=>c.y-ext(c.a))));
+  const height=Math.max(...piece.cells.map(c=>c.y))+1;
+  const y=Math.min(0,top-height-.18);
+  const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:c.cement,color:piece.color}));
+  for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
+  bodies.push(makeBody(cells));placed++;piece=null;settling=3.0;updateUI();drawEditor();
+}
+function reset(){bodies=[];bonds=[];pins=new Set();bag=[];serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
+function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
+function sat(A,B){
+  const aa=axes(A.a),bb=axes(B.a),delta=sub(B,A);let depth=Infinity,n=null;
+  for(const u of [...aa,...bb]){
+    const r=.5*[...aa,...bb].reduce((s,v)=>s+Math.abs(dot(u,v)),0),d=dot(delta,u),o=r-Math.abs(d);
+    if(o<-.025)return null;
+    if(o<depth){depth=o;n=mul(u,d<0?-1:1)}
+  }
+  // The overlap midpoint along the common tangent approximates a contact manifold.
+  const t=V(-n.y,n.x),ra=.5*aa.reduce((s,u)=>s+Math.abs(dot(t,u)),0),rb=.5*bb.reduce((s,u)=>s+Math.abs(dot(t,u)),0);
+  const ac=dot(A,t),bc=dot(B,t),tc=(Math.max(ac-ra,bc-rb)+Math.min(ac+ra,bc+rb))/2;
+  const an=dot(A,n)+.5*aa.reduce((s,u)=>s+Math.abs(dot(n,u)),0);
+  const bn=dot(B,n)-.5*bb.reduce((s,u)=>s+Math.abs(dot(n,u)),0);
+  return {depth,n,p:add(mul(n,(an+bn)/2),mul(t,tc))};
+}
+function velocity(b,p){let r=sub(p,b);return V(b.vx-b.w*r.y,b.vy+b.w*r.x)}
+function apply(b,p,j){if(b.pinned)return;b.vx+=j.x/b.m;b.vy+=j.y/b.m;b.w+=cross(sub(p,b),j)/b.I}
+function collide(a,b,n,p,depth){
+  let ia=a.pinned?0:1/a.m,ib=!b||b.pinned?0:1/b.m;if(ia+ib===0)return;
+  let correction=Math.max(0,depth-.001)*.55/(ia+ib);
+  a.x-=n.x*correction*ia;a.y-=n.y*correction*ia;if(b){b.x+=n.x*correction*ib;b.y+=n.y*correction*ib}
+  const va=velocity(a,p),vb=b?velocity(b,p):V(0,0),relative=sub(va,vb),speed=dot(relative,n);
+  if(speed<=0)return;
+  const ra=cross(sub(p,a),n),rb=b?cross(sub(p,b),n):0;
+  const denom=ia+ib+(a.pinned?0:ra*ra/a.I)+(!b||b.pinned?0:rb*rb/b.I);
+  const j=-(1.025)*speed/denom;
+  apply(a,p,mul(n,j));if(b)apply(b,p,mul(n,-j));
+  const t=V(-n.y,n.x),vt=dot(sub(velocity(a,p),b?velocity(b,p):V(0,0)),t);
+  const ta=cross(sub(p,a),t),tb=b?cross(sub(p,b),t):0;
+  const td=ia+ib+(a.pinned?0:ta*ta/a.I)+(!b||b.pinned?0:tb*tb/b.I);
+  const f=clamp(-vt/td,-Math.abs(j)*.45,Math.abs(j)*.45);
+  apply(a,p,mul(t,f));if(b)apply(b,p,mul(t,-f));
+}
+function submerged(y,a){
+  const u=Math.abs(Math.sin(a)),v=Math.abs(Math.cos(a)),lo=Math.min(u,v),hi=Math.max(u,v),z=y-SURFACE+(lo+hi)/2;
+  if(z<=0)return 0;if(z>=lo+hi)return 1;if(lo<1e-7)return clamp(z/hi,0,1);
+  if(z<lo)return z*z/(2*lo*hi);if(z<hi)return (z-lo/2)/hi;return 1-(lo+hi-z)**2/(2*lo*hi);
+}
+function integrate(b,dt){
+  if(b.pinned){b.vx=b.vy=b.w=0;return}
+  let fy=0,t=0,wet=0;
+  for(const c of worlds(b)){
+    let f=submerged(c.y,c.a);wet+=f;fy-=G*f;t-=(c.x-b.x)*G*f;
+  }
+  const fraction=wet/b.cells.length;
+  b.vy+=(G+fy/b.m)*dt;b.w+=t/b.I*dt;
+  b.vx*=Math.exp(-(.12+2.5*fraction)*dt);b.vy*=Math.exp(-(.08+2.2*fraction)*dt);b.w*=Math.exp(-(.5+3*fraction)*dt);
+  b.vx=clamp(b.vx,-15,15);b.vy=clamp(b.vy,-20,20);b.w=clamp(b.w,-5,5);
+  b.x+=b.vx*dt;b.y+=b.vy*dt;b.a=wrap(b.a+b.w*dt);
+}
+// Match two almost parallel contacting faces, with cement on either face.
+// Align the smaller/free body to the other one; refuse an obstructed weld.
+function normal(c,d){return rot(V(...DIR[d]),c.a)}
+function faceCandidate(A,B,n){
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){
+    if(!A.cement[i]&&!B.cement[j])continue;
+    const u=normal(A,i),v=normal(B,j);
+    if(dot(u,n)<.965||dot(v,n)>-.965||dot(u,v)>-.965)continue;
+    const t=V(-u.y,u.x),d=sub(B,A);
+    if(Math.abs(dot(d,t))>.55||Math.abs(dot(d,u)-1)>.19)continue;
+    return {i,j};
+  }
+  return null;
+}
+function clearPose(moving,other){
+  const cs=worlds(moving);
+  for(const c of cs){
+    if(c.x-ext(c.a)<-.006||c.x+ext(c.a)>W+.006||c.y+ext(c.a)>=H)return false;
+    for(const o of bodies){if(o===moving)continue;for(const q of worlds(o)){
+      if(Math.abs(c.x-q.x)>1.45||Math.abs(c.y-q.y)>1.45)continue;
+      const hit=sat(c,q);if(hit&&hit.depth>.008)return false;
+    }}
+  }
+  return true;
+}
+function weld(a,b,A,B,i,j){
+  if(a.pinned&&b.pinned){link(A.id,B.id);return merge(a,b)}
+  if(a.pinned||!b.pinned&&a.m>b.m)return weld(b,a,B,A,j,i);
+  const old={x:a.x,y:a.y,a:a.a},u=normal(B,j);
+  const desiredAngle=wrap(B.a+j*Math.PI/2+Math.PI-i*Math.PI/2);
+  const delta=wrap(desiredAngle-A.a);
+  if(Math.abs(delta)>.27)return false;
+  a.a=wrap(a.a+delta);
+  const local=a.cells.find(c=>c.id===A.id),goal=add(B,u),offset=rot(local,a.a);
+  a.x=goal.x-offset.x;a.y=goal.y-offset.y;
+  if(!clearPose(a,b)){Object.assign(a,old);return false}
+  link(A.id,B.id);return merge(a,b);
+}
+// If a cemented face hits at an angle, retain that physical orientation.
+// Nearly flush contacts use the aligned weld above to make rows easier.
+function cementFacing(c,n){
+  return c.cement.some((on,i)=>on&&dot(normal(c,i),n)>.69);
+}
+function contactWeld(a,b,A,B,hit){
+  if(hit.depth<-.004||!cementFacing(A,hit.n)&&!cementFacing(B,mul(hit.n,-1)))return false;
+  if(a.pinned||!b.pinned&&a.m>b.m)return contactWeld(b,a,B,A,{...hit,n:mul(hit.n,-1)});
+  const old={x:a.x,y:a.y};
+  a.x-=hit.n.x*Math.max(0,hit.depth);a.y-=hit.n.y*Math.max(0,hit.depth);
+  if(!clearPose(a,b)){Object.assign(a,old);return false}
+  link(A.id,B.id);return merge(a,b);
+}
+function merge(a,b){
+  const cells=[...worlds(a),...worlds(b)],m=a.m+b.m,v=V((a.vx*a.m+b.vx*b.m)/m,(a.vy*a.m+b.vy*b.m)/m);
+  const n=makeBody(cells,v,0),r1=sub(a,n),r2=sub(b,n);
+  n.w=(a.I*a.w+b.I*b.w+cross(r1,V(a.vx*a.m,a.vy*a.m))+cross(r2,V(b.vx*b.m,b.vy*b.m)))/n.I;
+  if(n.pinned)n.vx=n.vy=n.w=0;
+  bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
+}
+function wallWeld(b,c,side){
+  if(b.pinned)return false;
+  const n=V(side,0);
+  for(let i=0;i<4;i++){
+    if(!c.cement[i]||dot(normal(c,i),n)<.965)continue;
+    const a=side===1?0:Math.PI,delta=wrap(a-i*Math.PI/2-c.a);
+    if(Math.abs(delta)>.27)continue;
+    const old={x:b.x,y:b.y,a:b.a};b.a=wrap(b.a+delta);
+    const local=b.cells.find(q=>q.id===c.id);
+    const off=rot(local,b.a);b.x=(side===1?W-.5:.5)-off.x;
+    if(!clearPose(b,null)){Object.assign(b,old);continue}
+    pins.add(c.id);b.pinned=true;b.vx=b.vy=b.w=0;return true;
+  }
+  // An oblique cemented edge can pin at its actual contact position.
+  if(cementFacing(c,n)&&((side===1?c.x+ext(c.a)-W:ext(c.a)-c.x)>=-.004)){
+    const old=b.x;b.x=side===1?b.x+W-c.x-ext(c.a):b.x+ext(c.a)-c.x;
+    if(clearPose(b,null)){pins.add(c.id);b.pinned=true;b.vx=b.vy=b.w=0;return true}
+    b.x=old;
+  }
+  return false;
+}
+function bottom(){return bodies.some(b=>worlds(b).some(c=>c.y+ext(c.a)>=H-.003))}
+function lose(){over=true;settling=0;$('result').textContent=placed+' pieces placed · '+rows+' rows cleared';$('overlay').hidden=false;updateUI()}
+function contacts(allowWeld){
+  for(const b of bodies){
+    if(b.pinned)continue;
+    for(const c of worlds(b)){
+      const e=ext(c.a);
+      if(c.x-e<.018){if(allowWeld&&wallWeld(b,c,-1))return true;collide(b,null,V(-1,0),V(0,c.y),e-c.x)}
+      if(c.x+e>W-.018){if(allowWeld&&wallWeld(b,c,1))return true;collide(b,null,V(1,0),V(W,c.y),c.x+e-W)}
+    }
+  }
+  for(let i=0;i<bodies.length;i++)for(let j=i+1;j<bodies.length;j++){
+    const a=bodies[i],b=bodies[j];if(a.pinned&&b.pinned)continue;
+    const aa=worlds(a),bb=worlds(b);
+    for(const A of aa)for(const B of bb){
+      if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
+      const hit=sat(A,B);if(!hit)continue;
+      if(allowWeld){const f=faceCandidate(A,B,hit.n);if(f&&weld(a,b,A,B,f.i,f.j))return true;if(contactWeld(a,b,A,B,hit))return true}
+      if(hit.depth>0)collide(a,b,hit.n,hit.p,hit.depth);
+    }
+  }
+  return false;
+}
+// A row may be at any vertical height, but needs twelve level, side-by-side
+// unit cells spanning the tank. Rotated/off-grid blocks do not count.
+function findRows(){
+  const cols=Array.from({length:W},()=>[]);
+  for(const b of bodies)for(const c of worlds(b)){
+    const x=Math.floor(c.x),angle=Math.abs(wrap(c.a-Math.round(c.a/(Math.PI/2))*Math.PI/2));
+    if(x>=0&&x<W&&Math.abs(c.x-x-.5)<.14&&angle<.10)cols[x].push(c);
+  }
+  if(cols.some(c=>!c.length))return [];
+  const found=[],used=new Set();
+  for(const first of cols[0]){
+    if(used.has(first.id))continue;
+    let row=[first];
+    for(let x=1;x<W;x++){
+      const c=cols[x].filter(q=>!used.has(q.id)&&Math.abs(q.y-first.y)<.14).sort((a,b)=>Math.abs(a.y-first.y)-Math.abs(b.y-first.y))[0];
+      if(!c)break;row.push(c);
+    }
+    if(row.length===W&&Math.max(...row.map(c=>c.y))-Math.min(...row.map(c=>c.y))<.15){found.push(row);row.forEach(c=>used.add(c.id))}
+  }
+  return found;
+}
+function clearRows(){
+  const full=findRows();if(!full.length)return false;
+  const removed=new Set(full.flat().map(c=>c.id));rows+=full.length;flash=.55;
+  bonds=bonds.filter(e=>!e.some(id=>removed.has(id)));removed.forEach(id=>pins.delete(id));
+  const adjacency=new Map();for(const [a,b] of bonds){if(!adjacency.has(a))adjacency.set(a,[]);if(!adjacency.has(b))adjacency.set(b,[]);adjacency.get(a).push(b);adjacency.get(b).push(a)}
+  const next=[];
+  for(const body of bodies){
+    const rest=new Map(worlds(body).filter(c=>!removed.has(c.id)).map(c=>[c.id,c]));
+    while(rest.size){
+      const id=rest.keys().next().value,queue=[id],cells=[];
+      while(queue.length){const n=queue.pop(),c=rest.get(n);if(!c)continue;rest.delete(n);cells.push(c);queue.push(...(adjacency.get(n)||[]))}
+      const center=V(cells.reduce((s,c)=>s+c.x,0)/cells.length,cells.reduce((s,c)=>s+c.y,0)/cells.length);
+      next.push(makeBody(cells,velocity(body,center),body.w));
+    }
+  }
+  bodies=next;updateUI();return true;
+}
+function tick(dt){
+  if(over)return;time+=dt;flash=Math.max(0,flash-dt);
+  for(const b of bodies)integrate(b,dt);
+  if(bottom()){lose();return}
+  // Multiple contact passes stabilize stacks; a merge restarts pair traversal.
+  for(let p=0;p<5;p++){contacts(p<3);if(bottom()){lose();return}}
+  rowTimer+=dt;if(rowTimer>.10){rowTimer=0;clearRows()}
+  if(settling>0){settling-=dt;if(settling<=0){settling=0;nextPiece()}}
+}
+function tile(g,x,y,s,color,cement,a=0){
+  g.save();g.translate(x,y);g.rotate(a);
+  g.fillStyle=color;g.fillRect(-s/2+1.5,-s/2+1.5,s-3,s-3);
+  g.fillStyle='#ffffff28';g.fillRect(-s/2+2,-s/2+2,s-4,4);g.fillStyle='#00000030';g.fillRect(-s/2+2,s/2-5,s-4,3);
+  g.strokeStyle='#ffca70';g.lineWidth=Math.max(3,s*.085);g.lineCap='round';
+  cement.forEach((on,i)=>{if(!on)return;const [dx,dy]=DIR[i];g.beginPath();g.moveTo(dx*s*.46-dy*s*.38,dy*s*.46+dx*s*.38);g.lineTo(dx*s*.46+dy*s*.38,dy*s*.46-dx*s*.38);g.stroke()});
+  g.restore();
+}
+function drawEditor(){
+  ec.clearRect(0,0,editor.width,editor.height);editorHit=[];
+  if(!piece){ec.fillStyle='#9db8c3';ec.textAlign='center';ec.font='25px system-ui';ec.fillText(over?'Game over':'Settling…',220,160);return}
+  const w=1+Math.max(...piece.cells.map(c=>c.x)),h=1+Math.max(...piece.cells.map(c=>c.y)),s=Math.min(78,300/w,250/h);
+  const ox=(editor.width-w*s)/2,oy=(editor.height-h*s)/2;
+  for(const c of piece.cells){
+    const x=ox+(c.x+.5)*s,y=oy+(c.y+.5)*s;
+    tile(ec,x,y,s,piece.color,c.cement);
+    for(let i=0;i<4;i++){
+      if(!exposed(c,i))continue;const [dx,dy]=DIR[i],ex=x+dx*s*.5,ey=y+dy*s*.5;
+      if(!c.cement[i]){ec.strokeStyle='#eaf7f895';ec.lineWidth=4;ec.setLineDash([5,5]);ec.beginPath();ec.moveTo(ex-dy*s*.33,ey+dx*s*.33);ec.lineTo(ex+dy*s*.33,ey-dx*s*.33);ec.stroke();ec.setLineDash([])}
+      editorHit.push({c,i,x:ex,y:ey,dx,dy,s});
+    }
+  }
+  $('status').textContent=piece.cells.reduce((n,c)=>n+c.cement.filter(Boolean).length,0)+' cemented edges';
+}
+function updateUI(){
+  $('pieces').textContent=placed;$('rows').textContent=rows;
+  const busy=over||!piece||settling>0;
+  document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy);
+  $('all').disabled=$('none').disabled=busy;
+  if(over)$('status').textContent='Seabed reached';
+  else if(busy)$('status').textContent='Resolving physics…';
+}
+function render(){
+  ctx.clearRect(0,0,W*C,H*C);
+  const sky=ctx.createLinearGradient(0,0,0,SURFACE*C);sky.addColorStop(0,'#163f4e');sky.addColorStop(1,'#224b54');ctx.fillStyle=sky;ctx.fillRect(0,0,W*C,SURFACE*C);
+  const sea=ctx.createLinearGradient(0,SURFACE*C,0,H*C);sea.addColorStop(0,'#16627a');sea.addColorStop(1,'#0b2b42');ctx.fillStyle=sea;ctx.fillRect(0,SURFACE*C,W*C,(H-SURFACE)*C);
+  ctx.strokeStyle='#a9d7e011';ctx.lineWidth=1;ctx.beginPath();for(let x=1;x<W;x++){ctx.moveTo(x*C,0);ctx.lineTo(x*C,H*C)}for(let y=1;y<H;y++){ctx.moveTo(0,y*C);ctx.lineTo(W*C,y*C)}ctx.stroke();
+  ctx.strokeStyle='#8ce8ef';ctx.lineWidth=2;ctx.beginPath();for(let x=0;x<=W*C;x+=4){const y=SURFACE*C+2.1*Math.sin(x*.032+time*2.2);x?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();
+  ctx.fillStyle='#ce9478';ctx.fillRect(0,H*C-5,W*C,5);ctx.strokeStyle='#e0a38b80';ctx.lineWidth=2;for(let x=-10;x<W*C;x+=16){ctx.beginPath();ctx.moveTo(x,H*C);ctx.lineTo(x+6,H*C-6);ctx.stroke()}
+  const all=bodies.flatMap(worlds),byId=new Map(all.map(c=>[c.id,c]));
+  for(const c of all)tile(ctx,c.x*C,c.y*C,C,c.color,c.cement,c.a);
+  // Cement joints are drawn as a gold seam; permanent wall pins as a square.
+  ctx.strokeStyle='#ffe6a3';ctx.lineWidth=3;
+  for(const [a,b] of bonds){const p=byId.get(a),q=byId.get(b);if(!p||!q)continue;const d=sub(q,p);if(Math.hypot(d.x,d.y)<.8||Math.hypot(d.x,d.y)>1.2)continue;
+    const n=mul(d,1/Math.hypot(d.x,d.y));const cemented=DIR.some((_,i)=>p.cement[i]&&dot(normal(p,i),n)>.9||q.cement[i]&&dot(normal(q,i),n)<-.9);
+    if(!cemented)continue;const x=(p.x+q.x)*C/2,y=(p.y+q.y)*C/2;ctx.beginPath();ctx.moveTo(x-n.y*C*.36,y+n.x*C*.36);ctx.lineTo(x+n.y*C*.36,y-n.x*C*.36);ctx.stroke()
+  }
+  ctx.fillStyle='#ffdd8e';for(const id of pins){const c=byId.get(id);if(c)ctx.fillRect((c.x<W/2?0:W*C-7),c.y*C-7,7,14)}
+  if(piece&&!over){
+    const height=Math.max(...piece.cells.map(c=>c.y))+1;
+    ctx.fillStyle='#9ee9e51c';ctx.fillRect(piece.col*C,0,(Math.max(...piece.cells.map(c=>c.x))+1)*C,H*C);
+    ctx.save();ctx.globalAlpha=.79;for(const c of piece.cells)tile(ctx,(piece.col+c.x+.5)*C,(c.y+.5)*C,C,piece.color,c.cement);ctx.restore();
+    ctx.strokeStyle='#d5f7f7a0';ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(piece.col*C,height*C+4);ctx.lineTo((piece.col+Math.max(...piece.cells.map(c=>c.x))+1)*C,height*C+4);ctx.stroke();ctx.setLineDash([]);
+  }
+  if(flash>0){ctx.fillStyle='rgba(120,255,221,'+(flash*.15)+')';ctx.fillRect(0,0,W*C,H*C);ctx.fillStyle='#e4fff3';ctx.font='bold 27px system-ui';ctx.textAlign='center';ctx.fillText('ROW CLEARED',W*C/2,30)}
+  const depth=all.length?Math.max(...all.map(c=>c.y+ext(c.a))):SURFACE,clearance=Math.max(0,H-depth);
+  $('clearance').textContent=clearance.toFixed(1);
+  $('clearance').style.color=clearance<2?'#ff9583':'';
+}
+function action(a){if(over||settling>0||!piece)return;if(a==='left')setCol(piece.col-1);else if(a==='right')setCol(piece.col+1);else if(a==='rotate')rotatePiece();else if(a==='drop')drop()}
+editor.addEventListener('pointerdown',e=>{
+  if(over||settling>0||!piece)return;e.preventDefault();
+  const r=editor.getBoundingClientRect(),x=(e.clientX-r.left)*editor.width/r.width,y=(e.clientY-r.top)*editor.height/r.height;
+  let best=null,dist=Infinity;
+  for(const h of editorHit){const dx=x-h.x,dy=y-h.y;const normalDist=Math.abs(dx*h.dx+dy*h.dy),tangent=Math.abs(-dx*h.dy+dy*h.dx);
+    if(normalDist>h.s*.38||tangent>h.s*.48)continue;const d=normalDist+tangent*.12;if(d<dist){best=h;dist=d}}
+  if(best){best.c.cement[best.i]=!best.c.cement[best.i];drawEditor()}
+});
+let dragging=null;
+function pointBoard(e){if(!piece||over||settling>0)return;const r=board.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,w=1+Math.max(...piece.cells.map(c=>c.x));setCol(x-w/2)}
+board.addEventListener('pointerdown',e=>{if(!piece||over||settling>0)return;e.preventDefault();dragging=e.pointerId;board.setPointerCapture(e.pointerId);pointBoard(e)});
+board.addEventListener('pointermove',e=>{if(dragging===e.pointerId)pointBoard(e)});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])board.addEventListener(type,e=>{if(dragging===e.pointerId)dragging=null});
+document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',()=>action(b.dataset.action)));
+$('all').onclick=()=>cementAll(true);$('none').onclick=()=>cementAll(false);$('restart').onclick=$('again').onclick=reset;
+window.addEventListener('keydown',e=>{if(e.target instanceof HTMLButtonElement&&e.code==='Space')return;const keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'rotate',ArrowDown:'drop',' ':'drop'};if(keys[e.key]){e.preventDefault();if(!e.repeat||e.key==='ArrowLeft'||e.key==='ArrowRight')action(keys[e.key])}});
+function frame(now){
+  const elapsed=Math.min(.05,(now-(last||now))/1000);last=now;acc+=elapsed;
+  while(acc>=DT){tick(DT);acc-=DT}
+  render();requestAnimationFrame(frame);
+}
+reset();requestAnimationFrame(frame);
+</script>
+</body></html>
