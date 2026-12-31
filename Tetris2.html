@@ -16,7 +16,7 @@
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
 <aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">12.0</strong></div></div>
 <section class="panel cementPanel"><h2>Prepare next piece</h2><p>Tap an outside edge to toggle <span class="key">cement</span>. Rotate and position it, then drop.</p><canvas id="editor" width="440" height="320" tabindex="0" aria-label="Piece cement editor"></canvas><div id="status" class="status" role="status">Choose edges</div><div class="editorActions"><button id="all">Cement all</button><button id="none">Clear</button></div></section>
-<section class="panel help"><h2>Keep it afloat</h2><p>Cement on either touching edge aligns the cells and forms a permanent rigid bond when there is space. Pieces gently favour 90° rotations. Cement contacting a wall pins the structure. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
+<section class="panel help"><h2>Keep it afloat</h2><p>Cement on either touching edge aligns the cells and forms a permanent rigid bond when there is space. Pieces gently favour 90° rotations. Wall cement engages after a dropped piece reaches the water or another piece; the top is open. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
 <script>
 "use strict";
 const W=12,H=18,SURFACE=6,C=50,DENSITY=.88,G=14,DT=1/120,EPS=1e-7;
@@ -76,7 +76,7 @@ function drop(){
   }
   const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:c.cement,color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
-  const released=makeBody(cells);released.entering=y<0;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
+  const released=makeBody(cells);released.entering=y<0;released.wallReady=false;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
 }
 function reset(){bodies=[];bonds=[];pins=new Set();bag=[];serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
@@ -194,9 +194,10 @@ function merge(a,b){
   bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
 }
 function wallWeld(b,c,side){
-  // The lateral guides extend above the rim, but the cementable wall does
-  // not. Let an entering piece fall entirely into view before pinning.
-  if(b.pinned||c.y-ext(c.a)<-EPS)return false;
+  // The tank has no ceiling. A newly released piece may slide down a side
+  // guide, but cannot bond just because its preview began flush with it.
+  // Wall cement becomes active after reaching the water or another piece.
+  if(b.pinned||b.wallReady===false||c.y-ext(c.a)<-EPS)return false;
   if(b.entering&&worlds(b).some(q=>q.y-ext(q.a)<-EPS))return false;
   const n=V(side,0);
   for(let i=0;i<4;i++){
@@ -229,6 +230,7 @@ function contacts(allowWeld){
     for(const A of aa)for(const B of bb){
       if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
       const hit=sat(A,B);if(!hit)continue;
+      if(hit.depth>=0){a.wallReady=b.wallReady=true}
       if(allowWeld){for(const f of faceCandidates(A,B,hit))if(weld(a,b,A,B,f.i,f.j))return true}
       if(hit.depth>0)collide(a,b,hit.n,hit.p,hit.depth);
     }
@@ -278,6 +280,7 @@ function tick(dt){
   for(const b of bodies){
     integrate(b,dt);
     if(b.entering&&worlds(b).every(c=>c.y-ext(c.a)>=-EPS))b.entering=false;
+    if(b.wallReady===false&&b.y>=SURFACE)b.wallReady=true;
   }
   if(bottom()){lose();return}
   // Multiple contact passes stabilize stacks; a merge restarts pair traversal.
