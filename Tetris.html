@@ -56,7 +56,7 @@ aside{gap:8px}
 </style></head><body>
 <main><header><div><h1>TIDE<span>LOCK</span></h1><p>Buoyancy puzzle</p></div><span id="currentStatus" class="current-status" role="status" title="Water current, in grid cells per second">Current —</span><button id="restart">Restart</button></header>
 <div class="layout"><section class="tank-wrap"><div class="tank"><canvas id="tank" width="600" height="900" aria-label="Falling block game. Swipe left or right one cell, swipe up to rotate, double tap to drop."></canvas><div id="overlay" class="overlay"><div><h2 id="overlayTitle">Ride the tide.</h2><p id="overlayText">Swipe left or right to move. Swipe up to rotate. Double tap to drop.</p><button id="start" class="primary">Start game</button></div></div></div><div class="controls" aria-label="Game controls"><button data-act="left" aria-label="Move left">‹</button><button data-act="right" aria-label="Move right">›</button><button data-act="rotate" aria-label="Rotate">↻</button><button data-act="down" aria-label="Move down">↓</button><button data-act="drop" class="drop">Release</button></div></section>
-<aside><div class="metrics"><div><label>ROWS</label><strong id="rows">0</strong></div><div><label>SCORE</label><strong id="score">0</strong></div></div><section class="panel next-panel"><h2>Next piece</h2><canvas id="next" width="180" height="112" aria-label="Upcoming piece"></canvas></section><section class="panel settings"><h2>Physics</h2><label for="threshold">Edges to anchor <strong id="thresholdValue">2</strong></label><input id="threshold" type="range" min="1" max="5" value="2"><label for="buoyancy">Buoyancy <strong id="buoyancyValue">1.4×</strong></label><input id="buoyancy" type="range" min="0.7" max="2.3" step="0.1" value="1.4"><div class="legend"><span><i class="locked"></i>Anchored</span><span><i class="floating"></i>Floating</span></div><div id="stats" class="stats">Water 0% · Floating 0</div></section><section class="panel help"><h2>Controls</h2><p>Swipe left or right to move one cell. Swipe up to rotate. Double tap to drop.</p><p><kbd>←</kbd> <kbd>→</kbd> Move<br><kbd>↑</kbd> Rotate<br><kbd>↓</kbd> Lower<br><kbd>Space</kbd> Release</p><p>The current changes direction and speed each turn. After each release, unanchored pieces drift, float and rotate along a precomputed two-second path. Pieces can anchor as soon as their contact is stable. Red edges count towards anchoring: they touch a wall, the floor or an anchored piece. Fill a row with any blocks to clear it. The water tracks the highest anchored block. Anchored structures need a connection to a wall or the floor. All pieces above a cleared row fall before trying to anchor or float again.</p><button id="pause">Pause</button></section></aside></div></main>
+<aside><div class="metrics"><div><label>ROWS</label><strong id="rows">0</strong></div><div><label>SCORE</label><strong id="score">0</strong></div></div><section class="panel next-panel"><h2>Next piece</h2><canvas id="next" width="180" height="112" aria-label="Upcoming piece"></canvas></section><section class="panel settings"><h2>Physics</h2><label for="threshold">Edges to anchor <strong id="thresholdValue">2</strong></label><input id="threshold" type="range" min="1" max="5" value="2"><label for="buoyancy">Buoyancy <strong id="buoyancyValue">1.4×</strong></label><input id="buoyancy" type="range" min="0.7" max="2.3" step="0.1" value="1.4"><div class="legend"><span><i class="locked"></i>Anchored</span><span><i class="floating"></i>Floating</span></div><div id="stats" class="stats">Water 0% · Floating 0</div></section><section class="panel help"><h2>Controls</h2><p>Swipe left or right to move one cell. Swipe up to rotate. Double tap to drop.</p><p><kbd>←</kbd> <kbd>→</kbd> Move<br><kbd>↑</kbd> Rotate<br><kbd>↓</kbd> Lower<br><kbd>Space</kbd> Release</p><p>The current changes direction and speed each turn. After each release, unanchored pieces drift, float and rotate along a precomputed two-second path. Pieces can anchor as soon as their contact is stable. Red edges count towards anchoring: they touch a wall, the floor or an anchored piece. Fill a row with any blocks to clear it. The water tracks the highest anchored block. Floating pieces stay partly submerged according to their buoyancy. Anchored structures need a connection to a wall or the floor. All pieces above a cleared row fall before trying to anchor or float again.</p><button id="pause">Pause</button></section></aside></div></main>
 <script>
 "use strict";
 const W=12,H=18,C=50, EPS=1e-6, SETTLE_SECONDS=2.0, SNAP_SECONDS=.50;
@@ -320,13 +320,58 @@ function candidatePoses(b,from,m,radius=1.45,angleLimit=1.0,accept=()=>true){
   }
   return result.sort((a,b)=>a.cost-b.cost);
 }
+// Exact submerged area of a rotated unit square. The vertical coordinate
+// is the sum of two uniformly distributed axes; clip its area at the surface.
+function submergedCell(y,a,level){
+  const u=Math.abs(Math.sin(a)),v=Math.abs(Math.cos(a)),lo=Math.min(u,v),hi=Math.max(u,v);
+  const z=y-level+(lo+hi)/2;
+  if(z<=0)return 0;
+  if(z>=lo+hi)return 1;
+  if(lo<1e-7)return clamp(z/hi,0,1);
+  if(z<lo)return z*z/(2*lo*hi);
+  if(z<hi)return (z-lo/2)/hi;
+  return 1-(lo+hi-z)**2/(2*lo*hi);
+}
+function submergedArea(b,p,level){
+  return centers({...b,...p}).reduce((sum,[,y])=>sum+submergedCell(y,p.a,level),0);
+}
+// Buoyancy balances weight when mass / buoyancy cells are submerged.
+// Round UP at grid checkpoints: a free piece must not be snapped into the air.
+function minimumWetCells(b){return Math.ceil(b.m/Math.max(1,buoyancy)-EPS)}
+function gridWet(cells,level){return cells.filter(([,y])=>y>=level).length}
+function floatDestinationAllowed(b,p,m,level){
+  if(contacts(p.cells,m)>=threshold)return true; // anchored, not floating
+  const wet=gridWet(p.cells,level),minimum=minimumWetCells(b);
+  if(wet>=minimum)return true;
+  // If a falling piece starts above water or the water recedes, allow it
+  // to descend toward water (or stay blocked), never to snap farther up.
+  const startWet=gridWet(bodyCells(b),level);
+  return startWet<minimum&&wet>=startWet&&p.y>=b.y-EPS;
+}
+function limitRise(b,from,level){
+  if(level>=H)return;
+  const minArea=Math.max(0,b.m/Math.max(1,buoyancy)-.15);
+  // Already exposed pieces may sink freely; do not teleport them downward.
+  const floor=Math.min(submergedArea(b,from,level),minArea);
+  const to=pose(b);
+  if(submergedArea(b,to,level)>=floor-EPS)return;
+  let l=0,r=1;
+  for(let i=0;i<9;i++){
+    const mid=(l+r)/2;
+    if(submergedArea(b,mixPose(from,to,mid),level)>=floor-EPS)l=mid;else r=mid;
+  }
+  Object.assign(b,mixPose(from,to,l));
+  if(b.vy<0)b.vy=0;
+  b.w*=.65;
+}
 // Use a temporary rigid-body simulation to determine the complete trajectory.
 // Stable contacts can anchor during simulation, not merely at the end.
 function physicsTick(bodies,solid,level,dt,time){
   for(const b of bodies){
+    const from=pose(b);
     let uy=0,fx=0,t=0;
     for(const [x,y] of centers(b)){
-      const fraction=clamp(y+.5-level,0,1),force=16*buoyancy*fraction;
+      const fraction=submergedCell(y,b.a,level),force=16*buoyancy*fraction;
       const rx=x-b.x,ry=y-b.y,drag=5.5*fraction*(current-(b.vx-b.w*ry));
       uy+=force;fx+=drag;t-=rx*force+ry*drag;
     }
@@ -334,6 +379,7 @@ function physicsTick(bodies,solid,level,dt,time){
     b.w+=(t/b.I+Math.sin(time*1.1+b.x)*.08)*dt;
     b.vx*=Math.exp(-1.8*dt);b.vy*=Math.exp(-1.55*dt);b.w*=Math.exp(-2*dt);
     b.x+=b.vx*dt;b.y+=b.vy*dt;b.a+=b.w*dt;
+    limitRise(b,from,level);
   }
   for(let pass=0;pass<4;pass++)for(let i=0;i<bodies.length;i++)collisions(bodies[i],bodies.slice(i+1),solid);
 }
@@ -366,7 +412,10 @@ function assignTargets(checkpoint,originalFixed,originals,deadline){
   for(let i=0;i<originals.length;i++){
     const state=checkpoint.poses[i];if(state.locked)continue;
     if(Date.now()>deadline)return null;
-    const choices=candidatePoses(originals[i],state,solid).slice(0,16);
+    const body=originals[i];
+    const choices=candidatePoses(body,state,solid,1.45,1,p=>floatDestinationAllowed(body,p,solid,checkpoint.water))
+      .map(c=>({...c,cost:c.cost+(contacts(c.p.cells,solid)>=threshold?0:2*Math.max(0,minimumWetCells(body)-gridWet(c.p.cells,checkpoint.water)))}))
+      .sort((a,b)=>a.cost-b.cost).slice(0,16);
     if(!choices.length)return null;
     options.push({i,choices});
   }
