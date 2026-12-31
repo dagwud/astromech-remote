@@ -50,10 +50,13 @@ aside{gap:8px}
 #tank{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
 #tank:active{cursor:grabbing}
 
+.current-status{font-size:14px;font-weight:650;color:#8be3eb;font-variant-numeric:tabular-nums;white-space:nowrap;border:1px solid #315763;border-radius:8px;padding:5px 10px;background:#102b36}
+@media(max-width:700px){.current-status{font-size:12px;padding:4px 6px}header{gap:4px}}
+
 </style></head><body>
-<main><header><div><h1>TIDE<span>LOCK</span></h1><p>Buoyancy puzzle</p></div><button id="restart">Restart</button></header>
+<main><header><div><h1>TIDE<span>LOCK</span></h1><p>Buoyancy puzzle</p></div><span id="currentStatus" class="current-status" role="status" title="Water current, in grid cells per second">Current —</span><button id="restart">Restart</button></header>
 <div class="layout"><section class="tank-wrap"><div class="tank"><canvas id="tank" width="600" height="900" aria-label="Falling block game. Swipe left or right one cell, swipe up to rotate, double tap to drop."></canvas><div id="overlay" class="overlay"><div><h2 id="overlayTitle">Ride the tide.</h2><p id="overlayText">Swipe left or right to move. Swipe up to rotate. Double tap to drop.</p><button id="start" class="primary">Start game</button></div></div></div><div class="controls" aria-label="Game controls"><button data-act="left" aria-label="Move left">‹</button><button data-act="right" aria-label="Move right">›</button><button data-act="rotate" aria-label="Rotate">↻</button><button data-act="down" aria-label="Move down">↓</button><button data-act="drop" class="drop">Release</button></div></section>
-<aside><div class="metrics"><div><label>ROWS</label><strong id="rows">0</strong></div><div><label>SCORE</label><strong id="score">0</strong></div></div><section class="panel next-panel"><h2>Next piece</h2><canvas id="next" width="180" height="112" aria-label="Upcoming piece"></canvas></section><section class="panel settings"><h2>Physics</h2><label for="threshold">Edges to anchor <strong id="thresholdValue">2</strong></label><input id="threshold" type="range" min="1" max="5" value="2"><label for="buoyancy">Buoyancy <strong id="buoyancyValue">1.4×</strong></label><input id="buoyancy" type="range" min="0.7" max="2.3" step="0.1" value="1.4"><div class="legend"><span><i class="locked"></i>Anchored</span><span><i class="floating"></i>Floating</span></div><div id="stats" class="stats">Water 0% · Floating 0</div></section><section class="panel help"><h2>Controls</h2><p>Swipe left or right to move one cell. Swipe up to rotate. Double tap to drop.</p><p><kbd>←</kbd> <kbd>→</kbd> Move<br><kbd>↑</kbd> Rotate<br><kbd>↓</kbd> Lower<br><kbd>Space</kbd> Release</p><p>After each release, pieces float and rotate, then glide into grid positions before the next piece appears. Red edges count towards anchoring: they touch a wall, the floor or an anchored piece. Fill a row with anchored blocks to clear it. All pieces above a cleared row fall before trying to anchor or float again.</p><button id="pause">Pause</button></section></aside></div></main>
+<aside><div class="metrics"><div><label>ROWS</label><strong id="rows">0</strong></div><div><label>SCORE</label><strong id="score">0</strong></div></div><section class="panel next-panel"><h2>Next piece</h2><canvas id="next" width="180" height="112" aria-label="Upcoming piece"></canvas></section><section class="panel settings"><h2>Physics</h2><label for="threshold">Edges to anchor <strong id="thresholdValue">2</strong></label><input id="threshold" type="range" min="1" max="5" value="2"><label for="buoyancy">Buoyancy <strong id="buoyancyValue">1.4×</strong></label><input id="buoyancy" type="range" min="0.7" max="2.3" step="0.1" value="1.4"><div class="legend"><span><i class="locked"></i>Anchored</span><span><i class="floating"></i>Floating</span></div><div id="stats" class="stats">Water 0% · Floating 0</div></section><section class="panel help"><h2>Controls</h2><p>Swipe left or right to move one cell. Swipe up to rotate. Double tap to drop.</p><p><kbd>←</kbd> <kbd>→</kbd> Move<br><kbd>↑</kbd> Rotate<br><kbd>↓</kbd> Lower<br><kbd>Space</kbd> Release</p><p>The current changes direction and speed each turn. After each release, unanchored pieces drift, float and rotate, then glide into grid positions before the next piece appears. Red edges count towards anchoring: they touch a wall, the floor or an anchored piece. Fill a row with anchored blocks to clear it. All pieces above a cleared row fall before trying to anchor or float again.</p><button id="pause">Pause</button></section></aside></div></main>
 <script>
 "use strict";
 const W=12,H=18,C=50, EPS=1e-6, SETTLE_SECONDS=2.0, SNAP_SECONDS=.48;
@@ -70,15 +73,21 @@ const TYPES=[
  {cells:[[0,0],[1,0],[1,1],[2,1]],color:'#e4948e'}
 ];
 const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
-let fixed=[],floating=[],active=null,next=null,bag=[],rows=0,score=0,water=H,waterVisual=H,threshold=2,buoyancy=1.4,running=false,paused=false,over=false,clock=0,fall=0,spawnDelay=0,settling=false,snapping=false,snapTime=0,sinkPlan=null,sinkElapsed=0,last=0;
+let fixed=[],floating=[],active=null,next=null,bag=[],rows=0,score=0,water=H,waterVisual=H,threshold=2,buoyancy=1.4,running=false,paused=false,over=false,clock=0,fall=0,spawnDelay=0,settling=false,snapping=false,snapTime=0,sinkPlan=null,sinkElapsed=0,last=0,current=0,flowOffset=0;
 const key=(x,y)=>x+','+y;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const grid=()=>{let m=new Map();for(const p of fixed) for(const c of p.cells)m.set(key(...c),p);return m};
 const rotate=c=>c.map(([x,y])=>[-y,x]);
 function normalized(c){let x=Math.min(...c.map(p=>p[0])),y=Math.min(...c.map(p=>p[1]));return c.map(p=>[p[0]-x,p[1]-y])}
 function drawType(){if(!bag.length){bag=TYPES.slice();for(let i=bag.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[bag[i],bag[j]]=[bag[j],bag[i]]}}return bag.pop()}
-function reset(){fixed=[];floating=[];active=null;bag=[];next=drawType();score=rows=0;water=waterVisual=H;clock=fall=spawnDelay=0;settling=false;snapping=false;snapTime=0;sinkPlan=null;sinkElapsed=0;over=false;paused=false;running=true;$('overlay').hidden=true;$('pause').textContent='Pause';spawn();refresh()}
-function spawn(){const t=next;next=drawType();active={cells:t.cells.map(c=>c.slice()),color:t.color,x:Math.floor((W-1-Math.max(...t.cells.map(c=>c[0])))/2),y:0};fall=0;if(!valid(active,active.x,active.y,active.cells)){finish()}refresh()}
+function reset(){fixed=[];floating=[];active=null;bag=[];next=drawType();score=rows=0;water=waterVisual=H;clock=fall=spawnDelay=flowOffset=0;current=0;settling=false;snapping=false;snapTime=0;sinkPlan=null;sinkElapsed=0;over=false;paused=false;running=true;$('overlay').hidden=true;$('pause').textContent='Pause';spawn();refresh()}
+// Pick a new current at the start of each playable turn. Keep it constant
+// during that turn and any cascades so the player can plan around it.
+function chooseCurrent(){
+  const direction=Math.random()<.5?-1:1;
+  current=direction*(.8+Math.random()*2.7);
+}
+function spawn(){chooseCurrent();const t=next;next=drawType();active={cells:t.cells.map(c=>c.slice()),color:t.color,x:Math.floor((W-1-Math.max(...t.cells.map(c=>c[0])))/2),y:0};fall=0;if(!valid(active,active.x,active.y,active.cells)){finish()}refresh()}
 function makeBody(cells,color){let x=cells.reduce((s,c)=>s+c[0]+.5,0)/cells.length,y=cells.reduce((s,c)=>s+c[1]+.5,0)/cells.length;let local=cells.map(c=>[c[0]+.5-x,c[1]+.5-y]);return {x,y,a:0,vx:(Math.random()-.5)*.45,vy:0,w:(Math.random()-.5)*.6,local,color,m:local.length,I:local.reduce((s,[a,b])=>s+a*a+b*b+1/6,0)}}
 function centers(b){let co=Math.cos(b.a),si=Math.sin(b.a);return b.local.map(([x,y])=>[b.x+x*co-y*si,b.y+x*si+y*co])}
 function box(x,y,a=0){return {x,y,a,u:[Math.cos(a),Math.sin(a)],v:[-Math.sin(a),Math.cos(a)]}}
@@ -287,7 +296,7 @@ function completeSettle(){
   settling=false;snapping=false;spawn();
 }
 function step(dt){
-  clock+=dt;
+  clock+=dt;flowOffset+=current*dt;
   if(active){
     fall+=dt;if(fall>.72){fall=0;action('down')}
     return;
@@ -308,12 +317,16 @@ function step(dt){
   }
   let m=grid();
   for(const b of floating){
-    let uy=0,t=0;
+    let uy=0,fx=0,t=0;
     for(const [x,y] of centers(b)){
-      let fraction=clamp(y+.5-water,0,1),force=16*buoyancy*fraction;
-      uy+=force;t-=(x-b.x)*force;
+      const fraction=clamp(y+.5-water,0,1),force=16*buoyancy*fraction;
+      // Water drag moves submerged portions toward the current's velocity.
+      // The force is at the cell's centre, so uneven immersion also adds torque.
+      const rx=x-b.x,ry=y-b.y;
+      const drag=5.5*fraction*(current-(b.vx-b.w*ry));
+      uy+=force;fx+=drag;t-=rx*force+ry*drag;
     }
-    b.vy+=(16-uy/b.m)*dt;b.vx+=Math.sin(clock*1.7+b.y*.6+b.x)*.65*dt;
+    b.vy+=(16-uy/b.m)*dt;b.vx+=(fx/b.m+Math.sin(clock*1.7+b.y*.6+b.x)*.15)*dt;
     b.w+=(t/b.I+Math.sin(clock*1.1+b.x)*.08)*dt;
     b.vx*=Math.exp(-1.8*dt);b.vy*=Math.exp(-1.55*dt);b.w*=Math.exp(-2*dt);
     b.x+=b.vx*dt;b.y+=b.vy*dt;b.a+=b.w*dt;
@@ -326,9 +339,29 @@ function step(dt){
 }
 function finish(){over=true;active=null;$('overlayTitle').textContent='Tank blocked';$('overlayText').textContent=rows+' rows cleared · '+score+' points';$('start').textContent='Play again';$('overlay').hidden=false}
 function tile(g,x,y,sz,color,state){let pad=1.8;g.fillStyle=color;g.fillRect(x+pad,y+pad,sz-2*pad,sz-2*pad);g.fillStyle='rgba(255,255,255,.20)';g.fillRect(x+pad,y+pad,sz-2*pad,4);g.fillStyle='rgba(0,0,0,.18)';g.fillRect(x+pad,y+sz-6,sz-2*pad,4);if(state==='fixed'){g.strokeStyle='rgba(4,45,50,.55)';g.lineWidth=2;g.strokeRect(x+6,y+6,sz-12,sz-12);g.fillStyle='rgba(9,49,55,.55)';g.beginPath();g.arc(x+sz/2,y+sz/2,3.5,0,Math.PI*2);g.fill()}if(state==='floating'){g.strokeStyle='rgba(255,255,255,.8)';g.lineWidth=1.5;g.setLineDash([4,4]);g.strokeRect(x+5,y+5,sz-10,sz-10);g.setLineDash([])}}
-function refresh(){$('score').textContent=score;$('rows').textContent=rows;$('stats').textContent='Water '+Math.round((H-water)*100/H)+'% · Floating '+floating.length+(sinkPlan?' · Sinking…':settling?' · Settling…':'');pc.clearRect(0,0,180,112);if(next){let c=next.cells,k=23,w=Math.max(...c.map(p=>p[0]))+1,h=Math.max(...c.map(p=>p[1]))+1;for(const [x,y] of c)tile(pc,(180-w*k)/2+x*k,(112-h*k)/2+y*k,k,next.color,'')}}
+function refresh(){
+  const flow=$('currentStatus');
+  flow.textContent=current===0?'Current —':(current<0?'←':'→')+' '+Math.abs(current).toFixed(1)+' cells/s';
+  flow.setAttribute('aria-label',current===0?'Water current not started':'Water current '+(current<0?'left':'right')+' at '+Math.abs(current).toFixed(1)+' cells per second');
+  $('score').textContent=score;$('rows').textContent=rows;$('stats').textContent='Water '+Math.round((H-water)*100/H)+'% · Floating '+floating.length+(sinkPlan?' · Sinking…':settling?' · Settling…':'');pc.clearRect(0,0,180,112);if(next){let c=next.cells,k=23,w=Math.max(...c.map(p=>p[0]))+1,h=Math.max(...c.map(p=>p[1]))+1;for(const [x,y] of c)tile(pc,(180-w*k)/2+x*k,(112-h*k)/2+y*k,k,next.color,'')}}
 function render(dt){waterVisual+=(water-waterVisual)*Math.min(1,dt*6);ctx.clearRect(0,0,W*C,H*C);let grad=ctx.createLinearGradient(0,0,0,H*C);grad.addColorStop(0,'#102c3b');grad.addColorStop(1,'#071b27');ctx.fillStyle=grad;ctx.fillRect(0,0,W*C,H*C);ctx.strokeStyle='rgba(132,185,203,.11)';ctx.lineWidth=1;ctx.beginPath();for(let x=1;x<W;x++){ctx.moveTo(x*C,0);ctx.lineTo(x*C,H*C)}for(let y=1;y<H;y++){ctx.moveTo(0,y*C);ctx.lineTo(W*C,y*C)}ctx.stroke();
 if(waterVisual<H-.01){let y=waterVisual*C;ctx.beginPath();ctx.moveTo(0,H*C);ctx.lineTo(0,y);for(let x=0;x<=W*C;x+=5)ctx.lineTo(x,y+3*Math.sin(x*.033+clock*2.1)+1.4*Math.sin(x*.079-clock*1.7));ctx.lineTo(W*C,H*C);ctx.closePath();let wg=ctx.createLinearGradient(0,y,0,H*C);wg.addColorStop(0,'rgba(32,158,190,.52)');wg.addColorStop(1,'rgba(9,95,151,.30)');ctx.fillStyle=wg;ctx.fill();ctx.beginPath();for(let x=0;x<=W*C;x+=5){let yy=y+3*Math.sin(x*.033+clock*2.1)+1.4*Math.sin(x*.079-clock*1.7);x?ctx.lineTo(x,yy):ctx.moveTo(x,yy)}ctx.strokeStyle='#69d8ee';ctx.lineWidth=2;ctx.stroke()}
+// A flowing underwater tracer pattern reveals direction before a piece is released.
+if(waterVisual<H-.03&&current!==0){
+  const surface=waterVisual*C,span=W*C+90;
+  const sign=Math.sign(current),length=17+9*Math.abs(current);
+  ctx.save();ctx.beginPath();ctx.rect(0,Math.min(H*C,surface+7),W*C,Math.max(0,H*C-surface-7));ctx.clip();
+  ctx.strokeStyle='rgba(142,224,241,.28)';ctx.lineWidth=2;ctx.lineCap='round';
+  for(let r=0;r<Math.ceil((H*C-surface)/50);r++){
+    const y=surface+19+r*50;
+    for(let i=0;i<Math.ceil(span/105);i++){
+      const x=((i*105+r*57+flowOffset*C)%span+span)%span-45;
+      const end=x+sign*length;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(end,y);ctx.lineTo(end-sign*7,y-4);ctx.moveTo(end,y);ctx.lineTo(end-sign*7,y+4);ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 for(const p of fixed)for(const [x,y] of p.cells)tile(ctx,x*C,y*C,C,p.color,'fixed');
 for(const b of floating){ctx.save();ctx.translate(b.x*C,(b.y+displayOffset(b))*C);ctx.rotate(b.a);for(const [x,y] of b.local)tile(ctx,(x-.5)*C,(y-.5)*C,C,b.color,'floating');ctx.restore()}
 if(active){let g=active.y;while(valid(active,active.x,g+1,active.cells))g++;if(g!==active.y){ctx.strokeStyle='#b1e3ee70';ctx.lineWidth=2;for(const [x,y] of occupied(active,active.x,g))ctx.strokeRect(x*C+5,y*C+5,C-10,C-10)}for(const [x,y] of occupied(active))tile(ctx,x*C,y*C,C,active.color,'active')}
