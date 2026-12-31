@@ -16,10 +16,11 @@
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
 <aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">12.0</strong></div></div>
 <section class="panel cementPanel"><h2>Prepare next piece</h2><p>Tap an outside edge to toggle <span class="key">cement</span>. Rotate and position it, then drop.</p><canvas id="editor" width="440" height="320" tabindex="0" aria-label="Piece cement editor"></canvas><div id="status" class="status" role="status">Choose edges</div><div class="editorActions"><button id="all">Cement all</button><button id="none">Clear</button></div></section>
-<section class="panel help"><h2>Keep it afloat</h2><p>Cement on either touching edge forms a permanent rigid bond. Cement contacting a wall pins the structure. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
+<section class="panel help"><h2>Keep it afloat</h2><p>Cement on either touching edge aligns the cells and forms a permanent rigid bond when there is space. Pieces gently favour 90° rotations. Cement contacting a wall pins the structure. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
 <script>
 "use strict";
 const W=12,H=18,SURFACE=6,C=50,DENSITY=.88,G=14,DT=1/120,EPS=1e-7;
+const QUARTER_TURN=Math.PI/2,ALIGN_SPRING=26,MAX_BOND_ROTATION=Math.PI/4+.015;
 const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
 const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f9c'];
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
@@ -123,24 +124,34 @@ function integrate(b,dt){
     let f=submerged(c.y,c.a);wet+=f;fy-=G*f;t-=(c.x-b.x)*G*f;
   }
   const fraction=wet/b.cells.length;
-  b.vy+=(G+fy/b.m)*dt;b.w+=t/b.I*dt;
+  // Prefer cardinal orientations without forbidding rotation from forces.
+  // Use a cell's WORLD angle: merge() resets the body angle while retaining
+  // the cells' orientation, so using b.a alone would target the wrong angle.
+  const angle=b.a+b.cells[0].a;
+  const error=Math.round(angle/QUARTER_TURN)*QUARTER_TURN-angle;
+  const alignment=ALIGN_SPRING*error*(.35+.65*fraction);
+  b.vy+=(G+fy/b.m)*dt;b.w+=(t/b.I+alignment)*dt;
   b.vx*=Math.exp(-(.12+2.5*fraction)*dt);b.vy*=Math.exp(-(.08+2.2*fraction)*dt);b.w*=Math.exp(-(.5+3*fraction)*dt);
   b.vx=clamp(b.vx,-15,15);b.vy=clamp(b.vy,-20,20);b.w=clamp(b.w,-5,5);
   b.x+=b.vx*dt;b.y+=b.vy*dt;b.a=wrap(b.a+b.w*dt);
 }
-// Match two almost parallel contacting faces, with cement on either face.
-// Align the smaller/free body to the other one; refuse an obstructed weld.
+// Find cemented opposing faces at the actual contact. They may be tilted
+// up to 45 degrees: the bond will align them instead of freezing the tilt.
 function normal(c,d){return rot(V(...DIR[d]),c.a)}
-function faceCandidate(A,B,n){
+function faceCandidates(A,B,hit){
+  if(hit.depth<-.004)return [];
+  const candidates=[];
   for(let i=0;i<4;i++)for(let j=0;j<4;j++){
     if(!A.cement[i]&&!B.cement[j])continue;
     const u=normal(A,i),v=normal(B,j);
-    if(dot(u,n)<.965||dot(v,n)>-.965||dot(u,v)>-.965)continue;
-    const t=V(-u.y,u.x),d=sub(B,A);
-    if(Math.abs(dot(d,t))>.55||Math.abs(dot(d,u)-1)>.19)continue;
-    return {i,j};
+    if(dot(u,hit.n)<.69||dot(v,hit.n)>-.69)continue;
+    const delta=wrap(B.a+j*QUARTER_TURN+Math.PI-i*QUARTER_TURN-A.a);
+    if(Math.abs(delta)>MAX_BOND_ROTATION)continue;
+    const gapA=sub(add(B,v),A),gapB=sub(add(A,u),B);
+    if(Math.min(Math.hypot(gapA.x,gapA.y),Math.hypot(gapB.x,gapB.y))>.85)continue;
+    candidates.push({i,j,cost:Math.abs(delta)+.5*Math.min(Math.hypot(gapA.x,gapA.y),Math.hypot(gapB.x,gapB.y))});
   }
-  return null;
+  return candidates.sort((a,b)=>a.cost-b.cost);
 }
 function clearPose(moving,other){
   const cs=worlds(moving);
@@ -153,31 +164,27 @@ function clearPose(moving,other){
   }
   return true;
 }
-function weld(a,b,A,B,i,j){
-  if(a.pinned&&b.pinned){link(A.id,B.id);return merge(a,b)}
-  if(a.pinned||!b.pinned&&a.m>b.m)return weld(b,a,B,A,j,i);
+// A rigid bond always means complete matching edges and a shared lattice.
+// Move the smaller body first, or the only free body when the other is pinned.
+// If that pose is obstructed, try the other body; otherwise leave them free.
+function tryAlignedWeld(a,b,A,B,i,j){
+  if(a.pinned)return false;
   const old={x:a.x,y:a.y,a:a.a},u=normal(B,j);
-  const desiredAngle=wrap(B.a+j*Math.PI/2+Math.PI-i*Math.PI/2);
+  const desiredAngle=wrap(B.a+j*QUARTER_TURN+Math.PI-i*QUARTER_TURN);
   const delta=wrap(desiredAngle-A.a);
-  if(Math.abs(delta)>.27)return false;
+  if(Math.abs(delta)>MAX_BOND_ROTATION)return false;
+  const goal=add(B,u),shift=sub(goal,A);
+  if(Math.hypot(shift.x,shift.y)>.85)return false;
   a.a=wrap(a.a+delta);
-  const local=a.cells.find(c=>c.id===A.id),goal=add(B,u),offset=rot(local,a.a);
+  const local=a.cells.find(c=>c.id===A.id),offset=rot(local,a.a);
   a.x=goal.x-offset.x;a.y=goal.y-offset.y;
   if(!clearPose(a,b)){Object.assign(a,old);return false}
   link(A.id,B.id);return merge(a,b);
 }
-// If a cemented face hits at an angle, retain that physical orientation.
-// Nearly flush contacts use the aligned weld above to make rows easier.
-function cementFacing(c,n){
-  return c.cement.some((on,i)=>on&&dot(normal(c,i),n)>.69);
-}
-function contactWeld(a,b,A,B,hit){
-  if(hit.depth<-.004||!cementFacing(A,hit.n)&&!cementFacing(B,mul(hit.n,-1)))return false;
-  if(a.pinned||!b.pinned&&a.m>b.m)return contactWeld(b,a,B,A,{...hit,n:mul(hit.n,-1)});
-  const old={x:a.x,y:a.y};
-  a.x-=hit.n.x*Math.max(0,hit.depth);a.y-=hit.n.y*Math.max(0,hit.depth);
-  if(!clearPose(a,b)){Object.assign(a,old);return false}
-  link(A.id,B.id);return merge(a,b);
+function weld(a,b,A,B,i,j){
+  if(a.pinned&&b.pinned)return false;
+  if(a.pinned||!b.pinned&&a.m>b.m)return tryAlignedWeld(b,a,B,A,j,i)||tryAlignedWeld(a,b,A,B,i,j);
+  return tryAlignedWeld(a,b,A,B,i,j)||tryAlignedWeld(b,a,B,A,j,i);
 }
 function merge(a,b){
   const cells=[...worlds(a),...worlds(b)],m=a.m+b.m,v=V((a.vx*a.m+b.vx*b.m)/m,(a.vy*a.m+b.vy*b.m)/m);
@@ -193,21 +200,15 @@ function wallWeld(b,c,side){
   if(b.entering&&worlds(b).some(q=>q.y-ext(q.a)<-EPS))return false;
   const n=V(side,0);
   for(let i=0;i<4;i++){
-    if(!c.cement[i]||dot(normal(c,i),n)<.965)continue;
-    const a=side===1?0:Math.PI,delta=wrap(a-i*Math.PI/2-c.a);
-    if(Math.abs(delta)>.27)continue;
+    if(!c.cement[i]||dot(normal(c,i),n)<.69)continue;
+    const a=side===1?0:Math.PI,delta=wrap(a-i*QUARTER_TURN-c.a);
+    if(Math.abs(delta)>MAX_BOND_ROTATION)continue;
     const old={x:b.x,y:b.y,a:b.a};b.a=wrap(b.a+delta);
     const local=b.cells.find(q=>q.id===c.id);
     const off=rot(local,b.a);b.x=(side===1?W-.5:.5)-off.x;
     const face=world(b,local);
     if(face.y-ext(face.a)<-EPS||!clearPose(b,null)){Object.assign(b,old);continue}
     pins.add(c.id);b.pinned=true;b.vx=b.vy=b.w=0;return true;
-  }
-  // An oblique cemented edge can pin at its actual contact position.
-  if(cementFacing(c,n)&&((side===1?c.x+ext(c.a)-W:ext(c.a)-c.x)>=-.004)){
-    const old=b.x;b.x=side===1?b.x+W-c.x-ext(c.a):b.x+ext(c.a)-c.x;
-    if(clearPose(b,null)){pins.add(c.id);b.pinned=true;b.vx=b.vy=b.w=0;return true}
-    b.x=old;
   }
   return false;
 }
@@ -228,7 +229,7 @@ function contacts(allowWeld){
     for(const A of aa)for(const B of bb){
       if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
       const hit=sat(A,B);if(!hit)continue;
-      if(allowWeld){const f=faceCandidate(A,B,hit.n);if(f&&weld(a,b,A,B,f.i,f.j))return true;if(contactWeld(a,b,A,B,hit))return true}
+      if(allowWeld){for(const f of faceCandidates(A,B,hit))if(weld(a,b,A,B,f.i,f.j))return true}
       if(hit.depth>0)collide(a,b,hit.n,hit.p,hit.depth);
     }
   }
