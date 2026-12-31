@@ -56,7 +56,7 @@ aside{gap:8px}
 </style></head><body>
 <main><header><div><h1>TIDE<span>LOCK</span></h1><p>Buoyancy puzzle</p></div><span id="currentStatus" class="current-status" role="status" title="Water current, in grid cells per second">Current —</span><button id="restart">Restart</button></header>
 <div class="layout"><section class="tank-wrap"><div class="tank"><canvas id="tank" width="600" height="900" aria-label="Falling block game. Swipe left or right one cell, swipe up to rotate, double tap to drop."></canvas><div id="overlay" class="overlay"><div><h2 id="overlayTitle">Ride the tide.</h2><p id="overlayText">Swipe left or right to move. Swipe up to rotate. Double tap to drop.</p><button id="start" class="primary">Start game</button></div></div></div><div class="controls" aria-label="Game controls"><button data-act="left" aria-label="Move left">‹</button><button data-act="right" aria-label="Move right">›</button><button data-act="rotate" aria-label="Rotate">↻</button><button data-act="down" aria-label="Move down">↓</button><button data-act="drop" class="drop">Release</button></div></section>
-<aside><div class="metrics"><div><label>ROWS</label><strong id="rows">0</strong></div><div><label>SCORE</label><strong id="score">0</strong></div></div><section class="panel next-panel"><h2>Next piece</h2><canvas id="next" width="180" height="112" aria-label="Upcoming piece"></canvas></section><section class="panel settings"><h2>Physics</h2><label for="threshold">Edges to anchor <strong id="thresholdValue">2</strong></label><input id="threshold" type="range" min="1" max="5" value="2"><label for="buoyancy">Buoyancy <strong id="buoyancyValue">1.4×</strong></label><input id="buoyancy" type="range" min="0.7" max="2.3" step="0.1" value="1.4"><div class="legend"><span><i class="locked"></i>Anchored</span><span><i class="floating"></i>Floating</span></div><div id="stats" class="stats">Water 0% · Floating 0</div></section><section class="panel help"><h2>Controls</h2><p>Swipe left or right to move one cell. Swipe up to rotate. Double tap to drop.</p><p><kbd>←</kbd> <kbd>→</kbd> Move<br><kbd>↑</kbd> Rotate<br><kbd>↓</kbd> Lower<br><kbd>Space</kbd> Release</p><p>The current changes direction and speed each turn. After each release, unanchored pieces drift, float and rotate along a precomputed two-second path. Pieces can anchor as soon as their contact is stable. Red edges count towards anchoring: they touch a wall, the floor or an anchored piece. Fill a row with any blocks to clear it. The water tracks the highest anchored block. Floating pieces stay partly submerged according to their buoyancy. Anchored structures need a connection to a wall or the floor. All pieces above a cleared row fall before trying to anchor or float again.</p><button id="pause">Pause</button></section></aside></div></main>
+<aside><div class="metrics"><div><label>ROWS</label><strong id="rows">0</strong></div><div><label>SCORE</label><strong id="score">0</strong></div></div><section class="panel next-panel"><h2>Next piece</h2><canvas id="next" width="180" height="112" aria-label="Upcoming piece"></canvas></section><section class="panel settings"><h2>Physics</h2><label for="threshold">Edges to anchor <strong id="thresholdValue">2</strong></label><input id="threshold" type="range" min="1" max="5" value="2"><label for="buoyancy">Buoyancy <strong id="buoyancyValue">1.4×</strong></label><input id="buoyancy" type="range" min="0.7" max="2.3" step="0.1" value="1.4"><div class="legend"><span><i class="locked"></i>Anchored</span><span><i class="floating"></i>Floating</span></div><div id="stats" class="stats">Water 0% · Floating 0</div></section><section class="panel help"><h2>Controls</h2><p>Swipe left or right to move one cell. Swipe up to rotate. Double tap to drop.</p><p><kbd>←</kbd> <kbd>→</kbd> Move<br><kbd>↑</kbd> Rotate<br><kbd>↓</kbd> Lower<br><kbd>Space</kbd> Release</p><p>The current changes direction and speed each turn. After each release, unanchored pieces drift, float and rotate along a precomputed two-second path. Pieces can anchor as soon as their contact is stable. Red edges count towards anchoring: they touch a wall, the floor or an anchored piece. Fill a row with any blocks to clear it. The water tracks the highest anchored block. Each row cleared drains one extra cell of water; one cell of the bonus recovers after each subsequent turn without a row clear. Floating pieces stay partly submerged according to their buoyancy. Anchored structures need a connection to a wall or the floor. All pieces above a cleared row fall before trying to anchor or float again.</p><button id="pause">Pause</button></section></aside></div></main>
 <script>
 "use strict";
 const W=12,H=18,C=50, EPS=1e-6, SETTLE_SECONDS=2.0, SNAP_SECONDS=.50;
@@ -73,14 +73,14 @@ const TYPES=[
  {cells:[[0,0],[1,0],[1,1],[2,1]],color:'#e4948e'}
 ];
 const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
-let fixed=[],floating=[],active=null,next=null,bag=[],rows=0,score=0,water=H,waterVisual=H,threshold=2,buoyancy=1.4,running=false,paused=false,over=false,clock=0,fall=0,spawnDelay=0,settling=false,resolution=null,sinkPlan=null,sinkElapsed=0,last=0,current=0,flowOffset=0;
+let fixed=[],floating=[],active=null,next=null,bag=[],rows=0,score=0,water=H,waterVisual=H,waterDrain=0,rowsAtRelease=0,threshold=2,buoyancy=1.4,running=false,paused=false,over=false,clock=0,fall=0,spawnDelay=0,settling=false,resolution=null,sinkPlan=null,sinkElapsed=0,last=0,current=0,flowOffset=0;
 const key=(x,y)=>x+','+y;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const grid=(pieces=fixed)=>{let m=new Map();for(const p of pieces) for(const c of p.cells)m.set(key(...c),p);return m};
 const rotate=c=>c.map(([x,y])=>[-y,x]);
 function normalized(c){let x=Math.min(...c.map(p=>p[0])),y=Math.min(...c.map(p=>p[1]));return c.map(p=>[p[0]-x,p[1]-y])}
 function drawType(){if(!bag.length){bag=TYPES.slice();for(let i=bag.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[bag[i],bag[j]]=[bag[j],bag[i]]}}return bag.pop()}
-function reset(){fixed=[];floating=[];active=null;bag=[];next=drawType();score=rows=0;water=waterVisual=H;clock=fall=spawnDelay=flowOffset=0;current=0;settling=false;resolution=null;sinkPlan=null;sinkElapsed=0;over=false;paused=false;running=true;$('overlay').hidden=true;$('pause').textContent='Pause';spawn();refresh()}
+function reset(){fixed=[];floating=[];active=null;bag=[];next=drawType();score=rows=rowsAtRelease=waterDrain=0;water=waterVisual=H;clock=fall=spawnDelay=flowOffset=0;current=0;settling=false;resolution=null;sinkPlan=null;sinkElapsed=0;over=false;paused=false;running=true;$('overlay').hidden=true;$('pause').textContent='Pause';spawn();refresh()}
 // Pick a new current at the start of each playable turn. Keep it constant
 // during that turn and any cascades so the player can plan around it.
 function chooseCurrent(){
@@ -121,8 +121,11 @@ function anchoredWaterline(pieces=fixed){
   let top=H;for(const p of pieces)for(const [,y] of p.cells)top=Math.min(top,y);
   return clamp(top,0,H);
 }
-function waterline(){water=anchoredWaterline()}
-function place(){if(!active)return;let cells=occupied(active),m=grid(),p={cells,color:active.color};if(contacts(cells,m)>=threshold){fixed.push(p);score+=10}else floating.push(makeBody(cells,p.color));active=null;waterline();clearRows();beginSettle();refresh()}
+// A completed row drains one additional cell of water. The bonus persists
+// through sinking and floating cascades; it recovers on non-clearing turns.
+function waterLevelFor(pieces=fixed){return clamp(anchoredWaterline(pieces)+waterDrain,0,H)}
+function waterline(){water=waterLevelFor()}
+function place(){if(!active)return;rowsAtRelease=rows;let cells=occupied(active),m=grid(),p={cells,color:active.color};if(contacts(cells,m)>=threshold){fixed.push(p);score+=10}else floating.push(makeBody(cells,p.color));active=null;waterline();clearRows();beginSettle();refresh()}
 function action(a){if(!running||paused||over||!active)return;const p=active;if(a==='left'||a==='right'){let x=p.x+(a==='left'?-1:1);if(valid(p,x,p.y,p.cells))p.x=x}else if(a==='rotate'){let c=normalized(rotate(p.cells));for(const [dx,dy] of [[0,0],[-1,0],[1,0],[-2,0],[2,0],[0,-1]])if(valid(p,p.x+dx,p.y+dy,c)){p.cells=c;p.x+=dx;p.y+=dy;break}}else if(a==='down'){if(valid(p,p.x,p.y+1,p.cells))p.y++;else place();fall=0}else if(a==='drop'){while(valid(p,p.x,p.y+1,p.cells))p.y++;place()}}
 function split(cells){const remain=new Map(cells.map(c=>[key(...c),c])),out=[];while(remain.size){let c=remain.values().next().value,q=[c],comp=[];remain.delete(key(...c));while(q.length){let v=q.pop();comp.push(v);for(const [dx,dy] of dirs){let k=key(v[0]+dx,v[1]+dy);if(remain.has(k)){q.push(remain.get(k));remain.delete(k)}}}out.push(comp)}return out}
 // Compute the connected component rooted at side walls or floor.
@@ -180,7 +183,7 @@ function clearRows(){
   for(const p of fixed)handle(p.cells,p.color,true,true);
   for(const b of floating)handle(bodyCells(b),b.color,false,b.wasAnchored);
   fixed=keep;floating=free;
-  rows+=full.length;score+=100*full.length*full.length;
+  rows+=full.length;waterDrain=Math.min(H,waterDrain+full.length);score+=100*full.length*full.length;
   releaseWeak(true);waterline();refresh();return true;
 }
 function impulse(b,other,n,contact,depth){let inv=1/b.m,oinv=other?1/other.m:0;let rx=contact[0]-b.x,ry=contact[1]-b.y,ox=other?contact[0]-other.x:0,oy=other?contact[1]-other.y:0;
@@ -445,13 +448,13 @@ function buildResolution(){
   const originals=floating.slice(),originalFixed=fixed.slice(),simFixed=fixed.slice();
   const bodies=originals.map(b=>({...b,vx:(Math.random()-.5)*.6,vy:0,w:(Math.random()-.5)*1.2,locked:false,touchTicks:0}));
   const solid=grid(simFixed),frames=[];
-  const capture=()=>({water:anchoredWaterline(simFixed),poses:bodies.map(b=>({...pose(b),locked:b.locked,cells:b.locked?b.cells:undefined}))});
+  const capture=()=>({water:waterLevelFor(simFixed),poses:bodies.map(b=>({...pose(b),locked:b.locked,cells:b.locked?b.cells:undefined}))});
   frames.push(capture());
   const ticks=Math.round((SETTLE_SECONDS-SNAP_SECONDS)*60),dt=1/60;
   for(let i=1;i<=ticks;i++){
     const moving=bodies.filter(b=>!b.locked);
     if(moving.length){
-      physicsTick(moving,solid,anchoredWaterline(simFixed),dt,clock+i*dt);
+      physicsTick(moving,solid,waterLevelFor(simFixed),dt,clock+i*dt);
       tryEarlyAnchors(moving,simFixed,solid);
     }
     frames.push(capture());
@@ -526,6 +529,7 @@ function completeSettle(){
   }
   releaseWeak();anchorSettled();const cleared=clearRows();waterline();
   if(cleared&&floating.length){beginSettle();return}
+  if(rows===rowsAtRelease&&waterDrain>0){waterDrain--;waterline()}
   for(const b of floating){b.bobStart=clock;b.bobPhase=b.x*.83+b.y*.42}
   settling=false;spawn();
 }
