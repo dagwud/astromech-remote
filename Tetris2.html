@@ -16,17 +16,19 @@
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
 <aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">12.0</strong></div></div>
 <section class="panel cementPanel"><h2>Prepare next piece</h2><p>Tap an outside edge to toggle <span class="key">cement</span>. Rotate and position it, then drop.</p><canvas id="editor" width="440" height="320" tabindex="0" aria-label="Piece cement editor"></canvas><div id="status" class="status" role="status">Choose edges</div><div class="editorActions"><button id="all">Cement all</button><button id="none">Clear</button></div></section>
-<section class="panel help"><h2>Keep it afloat</h2><p>Cement on either touching edge aligns the cells and forms a permanent rigid bond when there is space. Pieces gently favour 90° rotations. Wall cement engages after a dropped piece reaches the water or another piece; the top is open. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
+<section class="panel help"><h2>Keep it afloat</h2><p>Cement sets after 0.8 seconds of stable contact, then aligns the cells and forms a permanent rigid bond when there is space. Pieces gently favour 90° rotations. Wall cement engages after a dropped piece reaches the water or another piece; the top is open. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
 <script>
 "use strict";
 const W=12,H=18,SURFACE=6,C=50,DENSITY=.88,G=14,DT=1/120,EPS=1e-7;
 const QUARTER_TURN=Math.PI/2,ALIGN_SPRING=26,MAX_BOND_ROTATION=Math.PI/4+.015;
+// Wet cement stays non-rigid until the same faces remain in quiet contact.
+const CEMENT_SET_SECONDS=.8,CEMENT_GAP=.018,CEMENT_SPEED=.65,CEMENT_SPIN=.55;
 const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
 const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f9c'];
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
 const $=id=>document.getElementById(id);
 const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
-let bodies=[],bonds=[],pins=new Set(),bag=[],piece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,editorHit=[],rowTimer=0;
+let bodies=[],bonds=[],pins=new Set(),bag=[],piece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,editorHit=[],rowTimer=0,curing=new Map(),roundCureDeadline=0;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const dot=(a,b)=>a.x*b.x+a.y*b.y;
 const cross=(a,b)=>a.x*b.y-a.y*b.x;
@@ -76,9 +78,9 @@ function drop(){
   }
   const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:c.cement,color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
-  const released=makeBody(cells);released.entering=y<0;released.wallReady=false;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
+  const released=makeBody(cells);released.entering=y<0;released.wallReady=false;bodies.push(released);placed++;piece=null;settling=3.0;roundCureDeadline=time+5.0;updateUI();drawEditor();
 }
-function reset(){bodies=[];bonds=[];pins=new Set();bag=[];serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
+function reset(){bodies=[];bonds=[];pins=new Set();bag=[];serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=roundCureDeadline=0;curing.clear();$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
 function sat(A,B){
   const aa=axes(A.a),bb=axes(B.a),delta=sub(B,A);let depth=Infinity,n=null;
@@ -139,7 +141,7 @@ function integrate(b,dt){
 // up to 45 degrees: the bond will align them instead of freezing the tilt.
 function normal(c,d){return rot(V(...DIR[d]),c.a)}
 function faceCandidates(A,B,hit){
-  if(hit.depth<-.004)return [];
+  if(hit.depth< -CEMENT_GAP)return [];
   const candidates=[];
   for(let i=0;i<4;i++)for(let j=0;j<4;j++){
     if(!A.cement[i]&&!B.cement[j])continue;
@@ -193,14 +195,18 @@ function merge(a,b){
   if(n.pinned)n.vx=n.vy=n.w=0;
   bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
 }
-function wallWeld(b,c,side){
+function wallEligible(b,c){
   // The tank has no ceiling. A newly released piece may slide down a side
   // guide, but cannot bond just because its preview began flush with it.
   // Wall cement becomes active after reaching the water or another piece.
-  if(b.pinned||b.wallReady===false||c.y-ext(c.a)<-EPS)return false;
-  if(b.entering&&worlds(b).some(q=>q.y-ext(q.a)<-EPS))return false;
+  return !b.pinned&&b.wallReady!==false&&c.y-ext(c.a)>=-EPS&&
+    (!b.entering||worlds(b).every(q=>q.y-ext(q.a)>=-EPS));
+}
+function wallWeld(b,c,side,faceIndex=null){
+  if(!wallEligible(b,c))return false;
   const n=V(side,0);
   for(let i=0;i<4;i++){
+    if(faceIndex!==null&&i!==faceIndex)continue;
     if(!c.cement[i]||dot(normal(c,i),n)<.69)continue;
     const a=side===1?0:Math.PI,delta=wrap(a-i*QUARTER_TURN-c.a);
     if(Math.abs(delta)>MAX_BOND_ROTATION)continue;
@@ -215,13 +221,14 @@ function wallWeld(b,c,side){
 }
 function bottom(){return bodies.some(b=>worlds(b).some(c=>c.y+ext(c.a)>=H-.003))}
 function lose(){over=true;settling=0;$('result').textContent=placed+' pieces placed · '+rows+' rows cleared';$('overlay').hidden=false;updateUI()}
-function contacts(allowWeld){
+// Contact impulses are completely independent of cement curing.
+function contacts(){
   for(const b of bodies){
     if(b.pinned)continue;
     for(const c of worlds(b)){
       const e=ext(c.a);
-      if(c.x-e<.018){if(allowWeld&&wallWeld(b,c,-1))return true;collide(b,null,V(-1,0),V(0,c.y),e-c.x)}
-      if(c.x+e>W-.018){if(allowWeld&&wallWeld(b,c,1))return true;collide(b,null,V(1,0),V(W,c.y),c.x+e-W)}
+      if(c.x-e<.018)collide(b,null,V(-1,0),V(0,c.y),e-c.x);
+      if(c.x+e>W-.018)collide(b,null,V(1,0),V(W,c.y),c.x+e-W);
     }
   }
   for(let i=0;i<bodies.length;i++)for(let j=i+1;j<bodies.length;j++){
@@ -231,11 +238,59 @@ function contacts(allowWeld){
       if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
       const hit=sat(A,B);if(!hit)continue;
       if(hit.depth>=0){a.wallReady=b.wallReady=true}
-      if(allowWeld){for(const f of faceCandidates(A,B,hit))if(weld(a,b,A,B,f.i,f.j))return true}
       if(hit.depth>0)collide(a,b,hit.n,hit.p,hit.depth);
     }
   }
-  return false;
+}
+function quietContact(a,b,p){
+  const v=sub(velocity(a,p),b?velocity(b,p):V(0,0));
+  return Math.hypot(v.x,v.y)<=CEMENT_SPEED&&Math.abs(a.w-(b?b.w:0))<=CEMENT_SPIN;
+}
+function cureCement(dt){
+  // Sample post-collision contacts ONCE per simulation tick, not once per
+  // impulse pass. Losing contact or moving too fast resets that face's timer.
+  const now=new Map(),ready=[],cache=bodies.map(b=>({b,cells:worlds(b)}));
+  function record(key,entry){
+    const elapsed=Math.min(CEMENT_SET_SECONDS,(curing.get(key)?.elapsed||0)+dt);
+    const state={...entry,elapsed};now.set(key,state);
+    if(elapsed>=CEMENT_SET_SECONDS-EPS)ready.push(state);
+  }
+  for(const {b,cells} of cache){
+    if(b.pinned||b.wallReady===false)continue;
+    for(const c of cells)for(const side of [-1,1]){
+      const gap=side===-1?c.x-ext(c.a):W-c.x-ext(c.a);
+      if(gap>CEMENT_GAP||!wallEligible(b,c))continue;
+      const p=V(side===-1?0:W,c.y),n=V(side,0);
+      if(!quietContact(b,null,p))continue;
+      for(let i=0;i<4;i++){
+        if(!c.cement[i]||dot(normal(c,i),n)<.69)continue;
+        record('wall:'+c.id+':'+side+':'+i,{a:b,A:c,i,side,p,n});
+      }
+    }
+  }
+  for(let i=0;i<cache.length;i++)for(let j=i+1;j<cache.length;j++){
+    const {b:a,cells:aa}=cache[i],{b,cells:bb}=cache[j];
+    if(a.pinned&&b.pinned)continue;
+    for(const A of aa)for(const B of bb){
+      if(!A.cement.some(Boolean)&&!B.cement.some(Boolean))continue;
+      if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
+      const hit=sat(A,B);
+      if(!hit||hit.depth< -CEMENT_GAP||!quietContact(a,b,hit.p))continue;
+      for(const f of faceCandidates(A,B,hit)){
+        const k=A.id<B.id?A.id+':'+f.i+':'+B.id+':'+f.j:B.id+':'+f.j+':'+A.id+':'+f.i;
+        record('pair:'+k,{a,b,A,B,i:f.i,j:f.j,p:hit.p,n:hit.n});
+      }
+    }
+  }
+  curing=now;
+  // Successful welding changes the contact geometry. Re-evaluate the next
+  // tick instead of applying stale candidates to a now-merged body.
+  for(const x of ready){
+    const success=x.b?weld(x.a,x.b,x.A,x.B,x.i,x.j):wallWeld(x.a,x.A,x.side,x.i);
+    if(!success)continue;
+    for(const [k,c] of curing)if(c.a===x.a||c.b===x.a||x.b&&(c.a===x.b||c.b===x.b))curing.delete(k);
+    break;
+  }
 }
 // A row may be at any vertical height, but needs twelve level, side-by-side
 // unit cells spanning the tank. Rotated/off-grid blocks do not count.
@@ -273,7 +328,7 @@ function clearRows(){
       next.push(makeBody(cells,velocity(body,center),body.w));
     }
   }
-  bodies=next;updateUI();return true;
+  bodies=next;curing.clear();updateUI();return true;
 }
 function tick(dt){
   if(over)return;time+=dt;flash=Math.max(0,flash-dt);
@@ -283,10 +338,19 @@ function tick(dt){
     if(b.wallReady===false&&b.y>=SURFACE)b.wallReady=true;
   }
   if(bottom()){lose();return}
-  // Multiple contact passes stabilize stacks; a merge restarts pair traversal.
-  for(let p=0;p<5;p++){contacts(p<3);if(bottom()){lose();return}}
+  // Five impulse passes, then a single cement sample after physical contact.
+  for(let p=0;p<5;p++){contacts();if(bottom()){lose();return}}
+  cureCement(dt);if(bottom()){lose();return}
   rowTimer+=dt;if(rowTimer>.10){rowTimer=0;clearRows()}
-  if(settling>0){settling-=dt;if(settling<=0){settling=0;nextPiece()}}
+  if(settling>0){
+    settling-=dt;
+    if(settling<=0){
+      // Give ongoing cures time to finish, without an endless wait if they
+      // are obstructed. Existing wet cement remains active between turns.
+      if(time<roundCureDeadline&&[...curing.values()].some(c=>c.elapsed<CEMENT_SET_SECONDS-EPS))settling=dt;
+      else{settling=0;nextPiece()}
+    }
+  }
 }
 function tile(g,x,y,s,color,cement,a=0){
   g.save();g.translate(x,y);g.rotate(a);
@@ -336,6 +400,19 @@ function render(){
     if(!cemented)continue;const x=(p.x+q.x)*C/2,y=(p.y+q.y)*C/2;ctx.beginPath();ctx.moveTo(x-n.y*C*.36,y+n.x*C*.36);ctx.lineTo(x+n.y*C*.36,y-n.x*C*.36);ctx.stroke()
   }
   ctx.fillStyle='#ffdd8e';for(const id of pins){const c=byId.get(id);if(c)ctx.fillRect((c.x<W/2?0:W*C-7),c.y*C-7,7,14)}
+  // Small gold progress marks show wet cement setting at stable contacts.
+  if(!over){
+    for(const c of curing.values()){
+      const fraction=clamp(c.elapsed/CEMENT_SET_SECONDS,0,1),t=V(-c.n.y,c.n.x);
+      const x=c.p.x*C,y=c.p.y*C,half=C*.32*fraction;
+      ctx.strokeStyle='#fff1b5';ctx.lineWidth=5;ctx.beginPath();
+      ctx.moveTo(x-t.x*half,y-t.y*half);ctx.lineTo(x+t.x*half,y+t.y*half);ctx.stroke();
+    }
+    if(!piece&&settling>0){
+      const status=curing.size?'Cement setting…':'Resolving physics…';
+      if($('status').textContent!==status)$('status').textContent=status;
+    }
+  }
   if(piece&&!over){
     const height=Math.max(...piece.cells.map(c=>c.y))+1;
     ctx.fillStyle='#9ee9e51c';ctx.fillRect(piece.col*C,0,(Math.max(...piece.cells.map(c=>c.x))+1)*C,H*C);
