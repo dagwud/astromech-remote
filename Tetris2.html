@@ -62,13 +62,20 @@ function setCol(x){if(piece)piece.col=clamp(Math.round(x),0,W-1-Math.max(...piec
 function cementAll(on){if(over||settling>0||!piece)return;piece.cells.forEach(c=>c.cement=c.cement.map((_,d)=>on&&exposed(c,d)));drawEditor()}
 function drop(){
   if(!piece||over||settling>0)return;
-  // Enter from above the tank if a structure extends beyond its rim.
-  const top=Math.min(0,...bodies.flatMap(b=>worlds(b).map(c=>c.y-ext(c.a))));
-  const height=Math.max(...piece.cells.map(c=>c.y))+1;
-  const y=Math.min(0,top-height-.18);
+  // Drop from the visible preview pose whenever there is room. Only
+  // raise the entry point when an existing body obstructs its fall.
+  let y=0;
+  for(const b of bodies)for(const c of worlds(b)){
+    const e=ext(c.a);
+    for(const q of piece.cells){
+      const left=piece.col+q.x,right=left+1;
+      if(c.x+e<=left+EPS||c.x-e>=right-EPS)continue;
+      y=Math.min(y,c.y-e-q.y-1-.04);
+    }
+  }
   const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:c.cement,color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
-  bodies.push(makeBody(cells));placed++;piece=null;settling=3.0;updateUI();drawEditor();
+  const released=makeBody(cells);released.entering=y<0;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
 }
 function reset(){bodies=[];bonds=[];pins=new Set();bag=[];serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
@@ -180,7 +187,10 @@ function merge(a,b){
   bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
 }
 function wallWeld(b,c,side){
-  if(b.pinned)return false;
+  // The lateral guides extend above the rim, but the cementable wall does
+  // not. Let an entering piece fall entirely into view before pinning.
+  if(b.pinned||c.y-ext(c.a)<-EPS)return false;
+  if(b.entering&&worlds(b).some(q=>q.y-ext(q.a)<-EPS))return false;
   const n=V(side,0);
   for(let i=0;i<4;i++){
     if(!c.cement[i]||dot(normal(c,i),n)<.965)continue;
@@ -189,7 +199,8 @@ function wallWeld(b,c,side){
     const old={x:b.x,y:b.y,a:b.a};b.a=wrap(b.a+delta);
     const local=b.cells.find(q=>q.id===c.id);
     const off=rot(local,b.a);b.x=(side===1?W-.5:.5)-off.x;
-    if(!clearPose(b,null)){Object.assign(b,old);continue}
+    const face=world(b,local);
+    if(face.y-ext(face.a)<-EPS||!clearPose(b,null)){Object.assign(b,old);continue}
     pins.add(c.id);b.pinned=true;b.vx=b.vy=b.w=0;return true;
   }
   // An oblique cemented edge can pin at its actual contact position.
@@ -263,7 +274,10 @@ function clearRows(){
 }
 function tick(dt){
   if(over)return;time+=dt;flash=Math.max(0,flash-dt);
-  for(const b of bodies)integrate(b,dt);
+  for(const b of bodies){
+    integrate(b,dt);
+    if(b.entering&&worlds(b).every(c=>c.y-ext(c.a)>=-EPS))b.entering=false;
+  }
   if(bottom()){lose();return}
   // Multiple contact passes stabilize stacks; a merge restarts pair traversal.
   for(let p=0;p<5;p++){contacts(p<3);if(bottom()){lose();return}}
