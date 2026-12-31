@@ -16,11 +16,12 @@
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
 <aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">12.0</strong></div></div>
 <section class="panel cementPanel"><h2>Prepare next piece</h2><p>Tap an outside edge to toggle <span class="key">cement</span>. Rotate and position it, then drop.</p><canvas id="editor" width="440" height="320" tabindex="0" aria-label="Piece cement editor"></canvas><div id="status" class="status" role="status">Choose edges</div><div class="editorActions"><button id="all">Cement all</button><button id="none">Clear</button></div></section>
-<section class="panel help"><h2>Keep it afloat</h2><p>Cement sets after 0.8 seconds of stable contact, then aligns the cells and forms a permanent rigid bond when there is space. Pieces gently favour 90° rotations. Wall cement engages after a dropped piece reaches the water or another piece; the top is open. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
+<section class="panel help"><h2>Keep it afloat</h2><p>Cement sets after 0.8 seconds of stable contact, then aligns the cells and forms a permanent rigid bond when there is space. Pieces gently favour 90° rotations and nearby columns. Wall cement engages after a dropped piece reaches the water or another piece; the top is open. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
 <script>
 "use strict";
 const W=12,H=18,SURFACE=6,C=50,DENSITY=.88,G=14,DT=1/120,EPS=1e-7;
 const QUARTER_TURN=Math.PI/2,ALIGN_SPRING=26,MAX_BOND_ROTATION=Math.PI/4+.015;
+const COLUMN_ANGLE=.12,COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,ANGLE_SNAP=.055,MAX_GRID_ADJUST=.15;
 // Wet cement stays non-rigid until the same faces remain in quiet contact.
 const CEMENT_SET_SECONDS=.8,CEMENT_GAP=.018,CEMENT_SPEED=.65,CEMENT_SPIN=.55;
 const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
@@ -119,6 +120,16 @@ function submerged(y,a){
   if(z<=0)return 0;if(z>=lo+hi)return 1;if(lo<1e-7)return clamp(z/hi,0,1);
   if(z<lo)return z*z/(2*lo*hi);if(z<hi)return (z-lo/2)/hi;return 1-(lo+hi-z)**2/(2*lo*hi);
 }
+// Grid alignment is relative to a real cell, not the centre of mass
+// (which may lie on a column boundary for an asymmetric or bonded shape).
+function columnTarget(b){
+  const cell=b.cells[0],angle=b.a+cell.a;
+  const error=Math.round(angle/QUARTER_TURN)*QUARTER_TURN-angle;
+  const a=b.a+error;
+  const cx=b.x+rot(cell,a).x;
+  const x=b.x+Math.round(cx-.5)+.5-cx;
+  return {x,a,error};
+}
 function integrate(b,dt){
   if(b.pinned){b.vx=b.vy=b.w=0;return}
   let fy=0,t=0,wet=0;
@@ -132,6 +143,12 @@ function integrate(b,dt){
   const angle=b.a+b.cells[0].a;
   const error=Math.round(angle/QUARTER_TURN)*QUARTER_TURN-angle;
   const alignment=ALIGN_SPRING*error*(.35+.65*fraction);
+  // Smoothly attract near-upright pieces to the nearest column. This is a
+  // horizontal guide only; free rotation, vertical buoyancy and gravity stay.
+  if(Math.abs(error)<COLUMN_ANGLE&&Math.abs(b.w)<1.2){
+    const target=columnTarget(b),weight=1-Math.abs(error)/COLUMN_ANGLE;
+    b.vx+=clamp(COLUMN_SPRING*(target.x-b.x)-COLUMN_DAMPING*b.vx,-14,14)*weight*dt;
+  }
   b.vy+=(G+fy/b.m)*dt;b.w+=(t/b.I+alignment)*dt;
   b.vx*=Math.exp(-(.12+2.5*fraction)*dt);b.vy*=Math.exp(-(.08+2.2*fraction)*dt);b.w*=Math.exp(-(.5+3*fraction)*dt);
   b.vx=clamp(b.vx,-15,15);b.vy=clamp(b.vy,-20,20);b.w=clamp(b.w,-5,5);
@@ -165,6 +182,34 @@ function clearPose(moving,other){
     }}
   }
   return true;
+}
+// Finish tiny corrections precisely, otherwise a fraction of a pixel of
+// overlap can hold a correctly sized block on the lip of a narrow opening.
+// Never move through an occupied cell or rotate a long assembly a large way.
+function tryGridPose(b,x,a){
+  const old={x:b.x,a:b.a};
+  if(Math.abs(x-old.x)<EPS&&Math.abs(a-old.a)<EPS)return false;
+  for(const c of b.cells){
+    const from=rot(c,old.a),to=rot(c,a);
+    const travel=Math.hypot(x-old.x+to.x-from.x,to.y-from.y)+Math.abs(a-old.a)*Math.SQRT1_2;
+    if(travel>MAX_GRID_ADJUST)return false;
+  }
+  b.x=x;b.a=a;
+  if(!clearPose(b,null)){Object.assign(b,old);return false}
+  return true;
+}
+function settleColumns(b){
+  if(b.pinned||Math.abs(b.w)>.75||Math.abs(b.vx)>1.1)return;
+  const target=columnTarget(b);
+  if(Math.abs(target.error)>COLUMN_ANGLE)return;
+  const closeX=Math.abs(target.x-b.x)<=COLUMN_SNAP;
+  const closeA=Math.abs(target.error)<=ANGLE_SNAP;
+  // Prefer combined exact alignment because correcting only the angle or
+  // position can be blocked in a tight gap even when the complete pose fits.
+  if(closeX&&closeA&&tryGridPose(b,target.x,target.a)){b.vx=0;b.w=0;return}
+  if(closeA&&tryGridPose(b,b.x,target.a))b.w=0;
+  const cell=world(b,b.cells[0]),x=b.x+Math.round(cell.x-.5)+.5-cell.x;
+  if(Math.abs(x-b.x)<=COLUMN_SNAP&&tryGridPose(b,x,b.a))b.vx=0;
 }
 // A rigid bond always means complete matching edges and a shared lattice.
 // Move the smaller body first, or the only free body when the other is pinned.
@@ -339,7 +384,11 @@ function tick(dt){
   }
   if(bottom()){lose();return}
   // Five impulse passes, then a single cement sample after physical contact.
+  // Correct tiny grid errors before and after collision resolution so a
+  // piece can enter a matching gap instead of resting on its edge.
+  for(const b of bodies)settleColumns(b);
   for(let p=0;p<5;p++){contacts();if(bottom()){lose();return}}
+  for(const b of bodies)settleColumns(b);
   cureCement(dt);if(bottom()){lose();return}
   rowTimer+=dt;if(rowTimer>.10){rowTimer=0;clearRows()}
   if(settling>0){
