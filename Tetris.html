@@ -355,7 +355,7 @@ function tryEarlyAnchors(bodies,simFixed,solid){
 }
 // Assign destinations jointly. A bounded search avoids order-dependent
 // reservations; it rejects any simultaneous alignment paths that intersect.
-function assignTargets(checkpoint,originalFixed,originals){
+function assignTargets(checkpoint,originalFixed,originals,deadline){
   const solid=grid(originalFixed),targets=Array(originals.length),options=[];
   for(let i=0;i<originals.length;i++){
     const state=checkpoint.poses[i];if(!state.locked)continue;
@@ -365,18 +365,25 @@ function assignTargets(checkpoint,originalFixed,originals){
   }
   for(let i=0;i<originals.length;i++){
     const state=checkpoint.poses[i];if(state.locked)continue;
+    if(Date.now()>deadline)return null;
     const choices=candidatePoses(originals[i],state,solid).slice(0,16);
     if(!choices.length)return null;
     options.push({i,choices});
   }
   options.sort((a,b)=>a.choices.length-b.choices.length);
-  let budget=2200;const chosen=[];
+  let budget=1200;const chosen=[],compatibility=new Map();
+  let id=0;for(const o of options)for(const c of o.choices)c.id=id++;
+  function compatible(a,b){
+    const k=a.id*1024+b.id;
+    if(!compatibility.has(k))compatibility.set(k,compatiblePaths(a.path,b.path));
+    return compatibility.get(k);
+  }
   function search(n){
     if(n===options.length)return true;
-    if(--budget<0)return false;
+    if(--budget<0||Date.now()>deadline)return false;
     const {i,choices}=options[n];
     for(const c of choices){
-      if(!chosen.every(other=>compatiblePaths(c.path,other.path)))continue;
+      if(!chosen.every(other=>compatible(c,other)))continue;
       chosen.push(c);targets[i]={...c.p,locked:false};
       if(search(n+1))return true;
       chosen.pop();
@@ -403,10 +410,12 @@ function buildResolution(){
   // If the final physical pose cannot align locally without intersections,
   // select an earlier reachable checkpoint, down to the valid starting pose.
   let checkpoint=frames.length-1,targets=null;
+  // Bound the planning search in a crowded tank so input does not freeze.
+  const deadline=Date.now()+450;
   while(checkpoint>=0){
-    targets=assignTargets(frames[checkpoint],originalFixed,originals);
+    targets=assignTargets(frames[checkpoint],originalFixed,originals,deadline);
     if(targets)break;
-    if(checkpoint===0)break;
+    if(checkpoint===0||Date.now()>deadline)break;
     checkpoint=Math.max(0,checkpoint-6);
   }
   if(!targets){
