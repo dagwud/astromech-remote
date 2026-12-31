@@ -56,10 +56,10 @@ aside{gap:8px}
 </style></head><body>
 <main><header><div><h1>TIDE<span>LOCK</span></h1><p>Buoyancy puzzle</p></div><span id="currentStatus" class="current-status" role="status" title="Water current, in grid cells per second">Current —</span><button id="restart">Restart</button></header>
 <div class="layout"><section class="tank-wrap"><div class="tank"><canvas id="tank" width="600" height="900" aria-label="Falling block game. Swipe left or right one cell, swipe up to rotate, double tap to drop."></canvas><div id="overlay" class="overlay"><div><h2 id="overlayTitle">Ride the tide.</h2><p id="overlayText">Swipe left or right to move. Swipe up to rotate. Double tap to drop.</p><button id="start" class="primary">Start game</button></div></div></div><div class="controls" aria-label="Game controls"><button data-act="left" aria-label="Move left">‹</button><button data-act="right" aria-label="Move right">›</button><button data-act="rotate" aria-label="Rotate">↻</button><button data-act="down" aria-label="Move down">↓</button><button data-act="drop" class="drop">Release</button></div></section>
-<aside><div class="metrics"><div><label>ROWS</label><strong id="rows">0</strong></div><div><label>SCORE</label><strong id="score">0</strong></div></div><section class="panel next-panel"><h2>Next piece</h2><canvas id="next" width="180" height="112" aria-label="Upcoming piece"></canvas></section><section class="panel settings"><h2>Physics</h2><label for="threshold">Edges to anchor <strong id="thresholdValue">2</strong></label><input id="threshold" type="range" min="1" max="5" value="2"><label for="buoyancy">Buoyancy <strong id="buoyancyValue">1.4×</strong></label><input id="buoyancy" type="range" min="0.7" max="2.3" step="0.1" value="1.4"><div class="legend"><span><i class="locked"></i>Anchored</span><span><i class="floating"></i>Floating</span></div><div id="stats" class="stats">Water 0% · Floating 0</div></section><section class="panel help"><h2>Controls</h2><p>Swipe left or right to move one cell. Swipe up to rotate. Double tap to drop.</p><p><kbd>←</kbd> <kbd>→</kbd> Move<br><kbd>↑</kbd> Rotate<br><kbd>↓</kbd> Lower<br><kbd>Space</kbd> Release</p><p>The current changes direction and speed each turn. After each release, unanchored pieces drift, float and rotate, then glide into grid positions before the next piece appears. Red edges count towards anchoring: they touch a wall, the floor or an anchored piece. Fill a row with anchored blocks to clear it. All pieces above a cleared row fall before trying to anchor or float again.</p><button id="pause">Pause</button></section></aside></div></main>
+<aside><div class="metrics"><div><label>ROWS</label><strong id="rows">0</strong></div><div><label>SCORE</label><strong id="score">0</strong></div></div><section class="panel next-panel"><h2>Next piece</h2><canvas id="next" width="180" height="112" aria-label="Upcoming piece"></canvas></section><section class="panel settings"><h2>Physics</h2><label for="threshold">Edges to anchor <strong id="thresholdValue">2</strong></label><input id="threshold" type="range" min="1" max="5" value="2"><label for="buoyancy">Buoyancy <strong id="buoyancyValue">1.4×</strong></label><input id="buoyancy" type="range" min="0.7" max="2.3" step="0.1" value="1.4"><div class="legend"><span><i class="locked"></i>Anchored</span><span><i class="floating"></i>Floating</span></div><div id="stats" class="stats">Water 0% · Floating 0</div></section><section class="panel help"><h2>Controls</h2><p>Swipe left or right to move one cell. Swipe up to rotate. Double tap to drop.</p><p><kbd>←</kbd> <kbd>→</kbd> Move<br><kbd>↑</kbd> Rotate<br><kbd>↓</kbd> Lower<br><kbd>Space</kbd> Release</p><p>The current changes direction and speed each turn. After each release, unanchored pieces drift, float and rotate along a precomputed two-second path. Pieces can anchor as soon as their contact is stable. Red edges count towards anchoring: they touch a wall, the floor or an anchored piece. Fill a row with any blocks to clear it. The water tracks the highest anchored block. Anchored structures need a connection to a wall or the floor. All pieces above a cleared row fall before trying to anchor or float again.</p><button id="pause">Pause</button></section></aside></div></main>
 <script>
 "use strict";
-const W=12,H=18,C=50, EPS=1e-6, SETTLE_SECONDS=2.0, SNAP_SECONDS=.48;
+const W=12,H=18,C=50, EPS=1e-6, SETTLE_SECONDS=2.0, SNAP_SECONDS=.50;
 const canvas=document.getElementById('tank'),ctx=canvas.getContext('2d'),preview=document.getElementById('next'),pc=preview.getContext('2d');
 const $=id=>document.getElementById(id);
 // Seven mathematical tetrominoes; retain this prototype's own palette.
@@ -73,14 +73,14 @@ const TYPES=[
  {cells:[[0,0],[1,0],[1,1],[2,1]],color:'#e4948e'}
 ];
 const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
-let fixed=[],floating=[],active=null,next=null,bag=[],rows=0,score=0,water=H,waterVisual=H,threshold=2,buoyancy=1.4,running=false,paused=false,over=false,clock=0,fall=0,spawnDelay=0,settling=false,snapping=false,snapTime=0,sinkPlan=null,sinkElapsed=0,last=0,current=0,flowOffset=0;
+let fixed=[],floating=[],active=null,next=null,bag=[],rows=0,score=0,water=H,waterVisual=H,threshold=2,buoyancy=1.4,running=false,paused=false,over=false,clock=0,fall=0,spawnDelay=0,settling=false,resolution=null,sinkPlan=null,sinkElapsed=0,last=0,current=0,flowOffset=0;
 const key=(x,y)=>x+','+y;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-const grid=()=>{let m=new Map();for(const p of fixed) for(const c of p.cells)m.set(key(...c),p);return m};
+const grid=(pieces=fixed)=>{let m=new Map();for(const p of pieces) for(const c of p.cells)m.set(key(...c),p);return m};
 const rotate=c=>c.map(([x,y])=>[-y,x]);
 function normalized(c){let x=Math.min(...c.map(p=>p[0])),y=Math.min(...c.map(p=>p[1]));return c.map(p=>[p[0]-x,p[1]-y])}
 function drawType(){if(!bag.length){bag=TYPES.slice();for(let i=bag.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[bag[i],bag[j]]=[bag[j],bag[i]]}}return bag.pop()}
-function reset(){fixed=[];floating=[];active=null;bag=[];next=drawType();score=rows=0;water=waterVisual=H;clock=fall=spawnDelay=flowOffset=0;current=0;settling=false;snapping=false;snapTime=0;sinkPlan=null;sinkElapsed=0;over=false;paused=false;running=true;$('overlay').hidden=true;$('pause').textContent='Pause';spawn();refresh()}
+function reset(){fixed=[];floating=[];active=null;bag=[];next=drawType();score=rows=0;water=waterVisual=H;clock=fall=spawnDelay=flowOffset=0;current=0;settling=false;resolution=null;sinkPlan=null;sinkElapsed=0;over=false;paused=false;running=true;$('overlay').hidden=true;$('pause').textContent='Pause';spawn();refresh()}
 // Pick a new current at the start of each playable turn. Keep it constant
 // during that turn and any cascades so the player can plan around it.
 function chooseCurrent(){
@@ -117,49 +117,69 @@ function drawContactEdges(cells,map,offset=0){
   ctx.stroke();ctx.restore();
 }
 function legal(cells,map){return cells.every(([x,y])=>x>=0&&x<W&&y>=0&&y<H&&!map.has(key(x,y)))}
-function waterline(){let top=H;for(const p of fixed)for(const [,y] of p.cells)top=Math.min(top,y);for(const b of floating){let ext=.5*(Math.abs(Math.cos(b.a))+Math.abs(Math.sin(b.a)));for(const [,y] of centers(b))top=Math.min(top,y-ext)}water=clamp(top,0,H)}
+function anchoredWaterline(pieces=fixed){
+  let top=H;for(const p of pieces)for(const [,y] of p.cells)top=Math.min(top,y);
+  return clamp(top,0,H);
+}
+function waterline(){water=anchoredWaterline()}
 function place(){if(!active)return;let cells=occupied(active),m=grid(),p={cells,color:active.color};if(contacts(cells,m)>=threshold){fixed.push(p);score+=10}else floating.push(makeBody(cells,p.color));active=null;waterline();clearRows();beginSettle();refresh()}
 function action(a){if(!running||paused||over||!active)return;const p=active;if(a==='left'||a==='right'){let x=p.x+(a==='left'?-1:1);if(valid(p,x,p.y,p.cells))p.x=x}else if(a==='rotate'){let c=normalized(rotate(p.cells));for(const [dx,dy] of [[0,0],[-1,0],[1,0],[-2,0],[2,0],[0,-1]])if(valid(p,p.x+dx,p.y+dy,c)){p.cells=c;p.x+=dx;p.y+=dy;break}}else if(a==='down'){if(valid(p,p.x,p.y+1,p.cells))p.y++;else place();fall=0}else if(a==='drop'){while(valid(p,p.x,p.y+1,p.cells))p.y++;place()}}
 function split(cells){const remain=new Map(cells.map(c=>[key(...c),c])),out=[];while(remain.size){let c=remain.values().next().value,q=[c],comp=[];remain.delete(key(...c));while(q.length){let v=q.pop();comp.push(v);for(const [dx,dy] of dirs){let k=key(v[0]+dx,v[1]+dy);if(remain.has(k)){q.push(remain.get(k));remain.delete(k)}}}out.push(comp)}return out}
+// Compute the connected component rooted at side walls or floor.
+// A disconnected group cannot count its own mutual edges as a tank anchor.
+function boundaryConnected(pieces){
+  const m=grid(pieces),seen=new Set(),queue=[];
+  for(const p of pieces)if(p.cells.some(([x,y])=>x===0||x===W-1||y===H-1)){
+    seen.add(p);queue.push(p);
+  }
+  while(queue.length){
+    const p=queue.pop();
+    for(const [x,y] of p.cells)for(const [dx,dy] of dirs){
+      const q=m.get(key(x+dx,y+dy));
+      if(q&&!seen.has(q)){seen.add(q);queue.push(q)}
+    }
+  }
+  return seen;
+}
 function releaseWeak(afterClear=false){
   let changed=true;
   while(changed){
-    changed=false;let m=grid();
-    for(let i=fixed.length-1;i>=0;i--){
-      let p=fixed[i];
-      if(contacts(p.cells,m)<threshold){
-        fixed.splice(i,1);
-        for(const c of p.cells)m.delete(key(...c));
-        const b=makeBody(p.cells,p.color);
-        b.wasAnchored=true;
+    changed=false;const m=grid(),rooted=boundaryConnected(fixed);
+    const keep=[];
+    for(const p of fixed){
+      if(contacts(p.cells,m)<threshold||!rooted.has(p)){
+        const b=makeBody(p.cells,p.color);b.wasAnchored=true;
         if(afterClear)b.needsSink=true;
         floating.push(b);changed=true;
-      }
+      }else keep.push(p);
     }
+    fixed=keep;
   }
 }
 function clearRows(){
-  let m=grid(),full=[];
+  // Called only at grid-aligned checkpoints, so floating pieces also count.
+  const m=grid();
+  for(const b of floating)for(const c of bodyCells(b))m.set(key(...c),b);
+  const full=[];
   for(let y=0;y<H;y++){
     let all=true;for(let x=0;x<W;x++)if(!m.has(key(x,y)))all=false;
     if(all)full.push(y);
   }
   if(!full.length)return false;
-  const lowestCleared=Math.max(...full);
-  fixed=fixed.flatMap(p=>split(p.cells.filter(c=>!full.includes(c[1]))).map(cells=>({cells,color:p.color})));
-  // Every surviving component above a dissolved row is released, even if
-  // it still touches a wall or another formerly fixed piece.
-  const remaining=[];
-  for(const p of fixed){
-    if(p.cells.some(([,y])=>y<lowestCleared)){
-      const b=makeBody(p.cells,p.color);
-      b.needsSink=true;b.wasAnchored=true;floating.push(b);
-    }else remaining.push(p);
-  }
-  fixed=remaining;
-  for(const b of floating){
-    if(bodyCells(b).some(([,y])=>y<lowestCleared))b.needsSink=true;
-  }
+  const lowest=Math.max(...full),cleared=new Set(full),keep=[],free=[];
+  const handle=(cells,color,wasFixed,wasAnchored)=>{
+    const fragments=split(cells.filter(([,y])=>!cleared.has(y)));
+    for(const cells of fragments){
+      const above=cells.some(([,y])=>y<lowest);
+      if(wasFixed&&!above){keep.push({cells,color});continue}
+      const b=makeBody(cells,color);b.wasAnchored=wasAnchored||wasFixed;
+      if(above)b.needsSink=true;
+      free.push(b);
+    }
+  };
+  for(const p of fixed)handle(p.cells,p.color,true,true);
+  for(const b of floating)handle(bodyCells(b),b.color,false,b.wasAnchored);
+  fixed=keep;floating=free;
   rows+=full.length;score+=100*full.length*full.length;
   releaseWeak(true);waterline();refresh();return true;
 }
@@ -213,14 +233,11 @@ function planSink(){
 }
 function startFloat(){
   spawnDelay=floating.length?SETTLE_SECONDS:.15;
-  for(const b of floating){
-    b.startCells=bodyCells(b);
-    b.vx=(Math.random()-.5)*.6;b.vy=0;b.w=(Math.random()-.5)*1.2;
-  }
+  resolution=floating.length?buildResolution():null;
   refresh();
 }
 function beginSettle(){
-  settling=true;snapping=false;snapTime=0;sinkPlan=null;sinkElapsed=0;
+  settling=true;resolution=null;sinkPlan=null;sinkElapsed=0;
   for(const b of floating){
     b.initialBob=bobOffset(b);b.settleStarted=clock;
   }
@@ -241,34 +258,182 @@ function advanceSink(dt){
   // Re-anchoring can complete another row; give the next wave the same chance.
   if(planSink())refresh();else startFloat();
 }
-function planSnapFloating(){
-  const occupied=grid();
-  // Reserve every original position until its owner has been snapped.
-  for(const b of floating)for(const c of b.startCells)occupied.set(key(...c),b);
-  for(const b of floating){
-    for(const c of b.startCells)occupied.delete(key(...c));
-    let best=null,cost=Infinity;
-    const nearest=Math.round(b.a/(Math.PI/2));
-    for(let turn=nearest-1;turn<=nearest+2;turn++){
-      const a=turn*Math.PI/2,co=Math.cos(a),si=Math.sin(a),first=b.local[0];
-      const dx=first[0]*co-first[1]*si,dy=first[0]*si+first[1]*co;
-      const offsets=b.local.map(([x,y])=>[Math.round((x-first[0])*co-(y-first[1])*si),Math.round((x-first[0])*si+(y-first[1])*co)]);
-      const angleCost=.8*(a-b.a)**2;
-      for(let y=0;y<H;y++)for(let x=0;x<W;x++){
-        const cx=x+.5-dx,cy=y+.5-dy,candidateCost=(cx-b.x)**2+(cy-b.y)**2+angleCost;
-        if(candidateCost>=cost)continue;
-        const cells=offsets.map(([i,j])=>[x+i,y+j]);
-        if(!legal(cells,occupied))continue;
-        best={x:cx,y:cy,a,cells};cost=candidateCost;
-      }
-    }
-    // The reserved starting pose guarantees at least one legal candidate.
-    if(!best)throw Error('No legal grid pose for floating piece');
-    // Freeze the physics pose and smoothly interpolate to the reserved grid pose.
-    b.snap={from:{x:b.x,y:b.y,a:b.a},to:best};
-    b.vx=b.vy=b.w=0;
-    for(const c of best.cells)occupied.set(key(...c),b);
+// Pose helpers and safe swept-grid alignment. SAT is also used by the
+// rigid-body simulation, so final alignment respects the same geometry.
+const pose=b=>({x:b.x,y:b.y,a:b.a});
+function mixPose(a,b,t){return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,a:a.a+(b.a-a.a)*t}}
+function atPose(b,p){return centers({...b,...p}).map(([x,y])=>box(x,y,p.a))}
+function overlapBoxes(a,b,tolerance=0){
+  for(const A of a)for(const B of b){
+    if(Math.abs(A.x-B.x)>1.5||Math.abs(A.y-B.y)>1.5)continue;
+    const c=sat(A,B);if(c&&c.depth>tolerance)return true;
   }
+  return false;
+}
+function poseClear(b,p,m,tolerance=0){
+  const ext=.5*(Math.abs(Math.cos(p.a))+Math.abs(Math.sin(p.a)));
+  for(const A of atPose(b,p)){
+    if(A.x-ext< -tolerance||A.x+ext>W+tolerance||A.y-ext< -tolerance||A.y+ext>H+tolerance)return false;
+    for(let x=Math.floor(A.x-1.4);x<=Math.floor(A.x+1.4);x++)
+      for(let y=Math.floor(A.y-1.4);y<=Math.floor(A.y+1.4);y++)if(m.has(key(x,y))){
+        const c=sat(A,box(x+.5,y+.5));if(c&&c.depth>tolerance)return false;
+      }
+  }
+  return true;
+}
+const SWEEP_SAMPLES=12;
+function sweptPath(b,from,to,m){
+  const samples=[];
+  for(let i=0;i<=SWEEP_SAMPLES;i++){
+    const t=i/SWEEP_SAMPLES,p=mixPose(from,to,t);
+    const tolerance=i===SWEEP_SAMPLES?.00002:.06*(1-t)+.002;
+    if(!poseClear(b,p,m,tolerance))return null;
+    samples.push(atPose(b,p));
+  }
+  return samples;
+}
+function compatiblePaths(a,b){
+  for(let i=0;i<a.length;i++){
+    const t=i/(a.length-1),tol=i===a.length-1?.00002:.06*(1-t)+.002;
+    if(overlapBoxes(a[i],b[i],tol))return false;
+  }
+  return true;
+}
+function candidatePoses(b,from,m,radius=1.45,angleLimit=1.0,accept=()=>true){
+  const result=[],first=b.local[0],nearest=Math.round(from.a/(Math.PI/2));
+  for(let turn=nearest-1;turn<=nearest+1;turn++){
+    const a=turn*Math.PI/2,delta=Math.abs(a-from.a);
+    if(delta>angleLimit)continue;
+    const co=Math.cos(a),si=Math.sin(a),dx=first[0]*co-first[1]*si,dy=first[0]*si+first[1]*co;
+    const offsets=b.local.map(([x,y])=>[Math.round((x-first[0])*co-(y-first[1])*si),Math.round((x-first[0])*si+(y-first[1])*co)]);
+    const fx=from.x+dx-.5,fy=from.y+dy-.5;
+    for(let y=Math.floor(fy-radius);y<=Math.ceil(fy+radius);y++)for(let x=Math.floor(fx-radius);x<=Math.ceil(fx+radius);x++){
+      const p={x:x+.5-dx,y:y+.5-dy,a};
+      const dist=Math.hypot(p.x-from.x,p.y-from.y);
+      if(dist>radius+EPS)continue;
+      p.cells=offsets.map(([i,j])=>[x+i,y+j]);
+      if(!legal(p.cells,m)||!accept(p))continue;
+      const path=sweptPath(b,from,p,m);
+      if(!path)continue;
+      result.push({p,path,cost:dist*dist+.8*delta*delta});
+    }
+  }
+  return result.sort((a,b)=>a.cost-b.cost);
+}
+// Use a temporary rigid-body simulation to determine the complete trajectory.
+// Stable contacts can anchor during simulation, not merely at the end.
+function physicsTick(bodies,solid,level,dt,time){
+  for(const b of bodies){
+    let uy=0,fx=0,t=0;
+    for(const [x,y] of centers(b)){
+      const fraction=clamp(y+.5-level,0,1),force=16*buoyancy*fraction;
+      const rx=x-b.x,ry=y-b.y,drag=5.5*fraction*(current-(b.vx-b.w*ry));
+      uy+=force;fx+=drag;t-=rx*force+ry*drag;
+    }
+    b.vy+=(16-uy/b.m)*dt;b.vx+=(fx/b.m+Math.sin(time*1.7+b.y*.6+b.x)*.15)*dt;
+    b.w+=(t/b.I+Math.sin(time*1.1+b.x)*.08)*dt;
+    b.vx*=Math.exp(-1.8*dt);b.vy*=Math.exp(-1.55*dt);b.w*=Math.exp(-2*dt);
+    b.x+=b.vx*dt;b.y+=b.vy*dt;b.a+=b.w*dt;
+  }
+  for(let pass=0;pass<4;pass++)for(let i=0;i<bodies.length;i++)collisions(bodies[i],bodies.slice(i+1),solid);
+}
+function tryEarlyAnchors(bodies,simFixed,solid){
+  for(const b of bodies){
+    if(b.locked)continue;
+    const near=candidatePoses(b,pose(b),solid,.23,.19,p=>contacts(p.cells,solid)>=threshold).find(c=>{
+      return bodies.every(o=>o===b||o.locked||c.path.every((sample,i)=>i===0||!overlapBoxes(sample,atPose(o,pose(o)),i===SWEEP_SAMPLES?.00002:.035)));
+    });
+    if(!near){b.touchKey=null;b.touchTicks=0;continue}
+    const k=near.p.cells.map(c=>key(...c)).sort().join(';');
+    b.touchTicks=b.touchKey===k?(b.touchTicks||0)+1:1;b.touchKey=k;
+    // Require approximately 80ms of consistent contact before locking.
+    if(b.touchTicks<5)continue;
+    Object.assign(b,near.p);b.locked=true;b.vx=b.vy=b.w=0;
+    const p={cells:near.p.cells,color:b.color};simFixed.push(p);
+    for(const c of p.cells)solid.set(key(...c),p);
+  }
+}
+// Assign destinations jointly. A bounded search avoids order-dependent
+// reservations; it rejects any simultaneous alignment paths that intersect.
+function assignTargets(checkpoint,originalFixed,originals){
+  const solid=grid(originalFixed),targets=Array(originals.length),options=[];
+  for(let i=0;i<originals.length;i++){
+    const state=checkpoint.poses[i];if(!state.locked)continue;
+    const p={cells:state.cells,color:originals[i].color};
+    for(const c of p.cells)solid.set(key(...c),p);
+    targets[i]=state;
+  }
+  for(let i=0;i<originals.length;i++){
+    const state=checkpoint.poses[i];if(state.locked)continue;
+    const choices=candidatePoses(originals[i],state,solid).slice(0,16);
+    if(!choices.length)return null;
+    options.push({i,choices});
+  }
+  options.sort((a,b)=>a.choices.length-b.choices.length);
+  let budget=2200;const chosen=[];
+  function search(n){
+    if(n===options.length)return true;
+    if(--budget<0)return false;
+    const {i,choices}=options[n];
+    for(const c of choices){
+      if(!chosen.every(other=>compatiblePaths(c.path,other.path)))continue;
+      chosen.push(c);targets[i]={...c.p,locked:false};
+      if(search(n+1))return true;
+      chosen.pop();
+    }
+    return false;
+  }
+  return search(0)?targets:null;
+}
+function buildResolution(){
+  const originals=floating.slice(),originalFixed=fixed.slice(),simFixed=fixed.slice();
+  const bodies=originals.map(b=>({...b,vx:(Math.random()-.5)*.6,vy:0,w:(Math.random()-.5)*1.2,locked:false,touchTicks:0}));
+  const solid=grid(simFixed),frames=[];
+  const capture=()=>({water:anchoredWaterline(simFixed),poses:bodies.map(b=>({...pose(b),locked:b.locked,cells:b.locked?b.cells:undefined}))});
+  frames.push(capture());
+  const ticks=Math.round((SETTLE_SECONDS-SNAP_SECONDS)*60),dt=1/60;
+  for(let i=1;i<=ticks;i++){
+    const moving=bodies.filter(b=>!b.locked);
+    if(moving.length){
+      physicsTick(moving,solid,anchoredWaterline(simFixed),dt,clock+i*dt);
+      tryEarlyAnchors(moving,simFixed,solid);
+    }
+    frames.push(capture());
+  }
+  // If the final physical pose cannot align locally without intersections,
+  // select an earlier reachable checkpoint, down to the valid starting pose.
+  let checkpoint=frames.length-1,targets=null;
+  while(checkpoint>=0){
+    targets=assignTargets(frames[checkpoint],originalFixed,originals);
+    if(targets)break;
+    if(checkpoint===0)break;
+    checkpoint=Math.max(0,checkpoint-6);
+  }
+  if(!targets){
+    checkpoint=0;
+    targets=originals.map(b=>({...pose(b),cells:bodyCells(b),locked:false}));
+  }
+  return {originals,frames:frames.slice(0,checkpoint+1),targets,elapsed:0};
+}
+function playResolution(dt){
+  const r=resolution;
+  r.elapsed=Math.min(SETTLE_SECONDS,r.elapsed+dt);
+  const physicalTime=SETTLE_SECONDS-SNAP_SECONDS;
+  let a,b,t;
+  if(r.elapsed<physicalTime){
+    const ix=r.elapsed/physicalTime*(r.frames.length-1),j=Math.floor(ix);
+    a=r.frames[j];b=r.frames[Math.min(j+1,r.frames.length-1)];t=ix-j;
+  }else{
+    a=r.frames[r.frames.length-1];b={poses:r.targets,water:a.water};
+    const u=(r.elapsed-physicalTime)/SNAP_SECONDS;t=u*u*(3-2*u);
+  }
+  water=t>=1?b.water:a.water;
+  for(let i=0;i<r.originals.length;i++){
+    const body=r.originals[i],from=a.poses[i],to=b.poses[i];
+    Object.assign(body,mixPose(from,to,t));
+    body.playbackLocked=from.locked||(to.locked&&t>=1-EPS);
+  }
+  if(r.elapsed>=SETTLE_SECONDS-EPS)completeSettle();
 }
 function anchorSettled(){
   // A newly anchored piece can provide the remaining support for another.
@@ -285,15 +450,26 @@ function anchorSettled(){
   }
 }
 function completeSettle(){
+  if(resolution){
+    const remaining=[];
+    for(let i=0;i<resolution.originals.length;i++){
+      const b=resolution.originals[i],p=resolution.targets[i];
+      Object.assign(b,p);b.vx=b.vy=b.w=0;
+      if(p.locked){
+        fixed.push({cells:p.cells,color:b.color});
+        if(!b.wasAnchored)score+=10;
+      }else remaining.push(b);
+      delete b.playbackLocked;delete b.locked;delete b.cells;
+    }
+    floating=remaining;resolution=null;
+  }
   for(const b of floating){
-    if(b.snap){const {x,y,a}=b.snap.to;b.x=x;b.y=y;b.a=a}
-    delete b.snap;delete b.startCells;delete b.initialBob;delete b.settleStarted;delete b.bobStart;
+    delete b.initialBob;delete b.settleStarted;delete b.bobStart;
   }
   releaseWeak();anchorSettled();const cleared=clearRows();waterline();
   if(cleared&&floating.length){beginSettle();return}
-  // Start the bob at zero amplitude, so exact grid alignment is not disturbed.
   for(const b of floating){b.bobStart=clock;b.bobPhase=b.x*.83+b.y*.42}
-  settling=false;snapping=false;spawn();
+  settling=false;spawn();
 }
 function step(dt){
   clock+=dt;flowOffset+=current*dt;
@@ -303,39 +479,9 @@ function step(dt){
   }
   if(!settling)return;
   if(sinkPlan){advanceSink(dt);return}
-  if(snapping){
-    snapTime=Math.min(SNAP_SECONDS,snapTime+dt);
-    const t=snapTime/SNAP_SECONDS,e=t*t*(3-2*t);
-    for(const b of floating){
-      const {from,to}=b.snap;
-      b.x=from.x+(to.x-from.x)*e;
-      b.y=from.y+(to.y-from.y)*e;
-      b.a=from.a+(to.a-from.a)*e;
-    }
-    if(t>=1)completeSettle();
-    return;
-  }
-  let m=grid();
-  for(const b of floating){
-    let uy=0,fx=0,t=0;
-    for(const [x,y] of centers(b)){
-      const fraction=clamp(y+.5-water,0,1),force=16*buoyancy*fraction;
-      // Water drag moves submerged portions toward the current's velocity.
-      // The force is at the cell's centre, so uneven immersion also adds torque.
-      const rx=x-b.x,ry=y-b.y;
-      const drag=5.5*fraction*(current-(b.vx-b.w*ry));
-      uy+=force;fx+=drag;t-=rx*force+ry*drag;
-    }
-    b.vy+=(16-uy/b.m)*dt;b.vx+=(fx/b.m+Math.sin(clock*1.7+b.y*.6+b.x)*.15)*dt;
-    b.w+=(t/b.I+Math.sin(clock*1.1+b.x)*.08)*dt;
-    b.vx*=Math.exp(-1.8*dt);b.vy*=Math.exp(-1.55*dt);b.w*=Math.exp(-2*dt);
-    b.x+=b.vx*dt;b.y+=b.vy*dt;b.a+=b.w*dt;
-  }
-  for(let pass=0;pass<3;pass++)for(let i=0;i<floating.length;i++)collisions(floating[i],floating.slice(i+1),m);
+  if(resolution){playResolution(dt);return}
   spawnDelay-=dt;
-  if(spawnDelay<=0){
-    if(floating.length){planSnapFloating();snapping=true;snapTime=0;}else completeSettle();
-  }
+  if(spawnDelay<=0)completeSettle();
 }
 function finish(){over=true;active=null;$('overlayTitle').textContent='Tank blocked';$('overlayText').textContent=rows+' rows cleared · '+score+' points';$('start').textContent='Play again';$('overlay').hidden=false}
 function tile(g,x,y,sz,color,state){let pad=1.8;g.fillStyle=color;g.fillRect(x+pad,y+pad,sz-2*pad,sz-2*pad);g.fillStyle='rgba(255,255,255,.20)';g.fillRect(x+pad,y+pad,sz-2*pad,4);g.fillStyle='rgba(0,0,0,.18)';g.fillRect(x+pad,y+sz-6,sz-2*pad,4);if(state==='fixed'){g.strokeStyle='rgba(4,45,50,.55)';g.lineWidth=2;g.strokeRect(x+6,y+6,sz-12,sz-12);g.fillStyle='rgba(9,49,55,.55)';g.beginPath();g.arc(x+sz/2,y+sz/2,3.5,0,Math.PI*2);g.fill()}if(state==='floating'){g.strokeStyle='rgba(255,255,255,.8)';g.lineWidth=1.5;g.setLineDash([4,4]);g.strokeRect(x+5,y+5,sz-10,sz-10);g.setLineDash([])}}
@@ -343,6 +489,7 @@ function refresh(){
   const flow=$('currentStatus');
   flow.textContent=current===0?'Current —':(current<0?'←':'→')+' '+Math.abs(current).toFixed(1)+' cells/s';
   flow.setAttribute('aria-label',current===0?'Water current not started':'Water current '+(current<0?'left':'right')+' at '+Math.abs(current).toFixed(1)+' cells per second');
+  $('threshold').disabled=settling;$('buoyancy').disabled=settling;
   $('score').textContent=score;$('rows').textContent=rows;$('stats').textContent='Water '+Math.round((H-water)*100/H)+'% · Floating '+floating.length+(sinkPlan?' · Sinking…':settling?' · Settling…':'');pc.clearRect(0,0,180,112);if(next){let c=next.cells,k=23,w=Math.max(...c.map(p=>p[0]))+1,h=Math.max(...c.map(p=>p[1]))+1;for(const [x,y] of c)tile(pc,(180-w*k)/2+x*k,(112-h*k)/2+y*k,k,next.color,'')}}
 function render(dt){waterVisual+=(water-waterVisual)*Math.min(1,dt*6);ctx.clearRect(0,0,W*C,H*C);let grad=ctx.createLinearGradient(0,0,0,H*C);grad.addColorStop(0,'#102c3b');grad.addColorStop(1,'#071b27');ctx.fillStyle=grad;ctx.fillRect(0,0,W*C,H*C);ctx.strokeStyle='rgba(132,185,203,.11)';ctx.lineWidth=1;ctx.beginPath();for(let x=1;x<W;x++){ctx.moveTo(x*C,0);ctx.lineTo(x*C,H*C)}for(let y=1;y<H;y++){ctx.moveTo(0,y*C);ctx.lineTo(W*C,y*C)}ctx.stroke();
 if(waterVisual<H-.01){let y=waterVisual*C;ctx.beginPath();ctx.moveTo(0,H*C);ctx.lineTo(0,y);for(let x=0;x<=W*C;x+=5)ctx.lineTo(x,y+3*Math.sin(x*.033+clock*2.1)+1.4*Math.sin(x*.079-clock*1.7));ctx.lineTo(W*C,H*C);ctx.closePath();let wg=ctx.createLinearGradient(0,y,0,H*C);wg.addColorStop(0,'rgba(32,158,190,.52)');wg.addColorStop(1,'rgba(9,95,151,.30)');ctx.fillStyle=wg;ctx.fill();ctx.beginPath();for(let x=0;x<=W*C;x+=5){let yy=y+3*Math.sin(x*.033+clock*2.1)+1.4*Math.sin(x*.079-clock*1.7);x?ctx.lineTo(x,yy):ctx.moveTo(x,yy)}ctx.strokeStyle='#69d8ee';ctx.lineWidth=2;ctx.stroke()}
@@ -363,17 +510,19 @@ if(waterVisual<H-.03&&current!==0){
   ctx.restore();
 }
 for(const p of fixed)for(const [x,y] of p.cells)tile(ctx,x*C,y*C,C,p.color,'fixed');
-for(const b of floating){ctx.save();ctx.translate(b.x*C,(b.y+displayOffset(b))*C);ctx.rotate(b.a);for(const [x,y] of b.local)tile(ctx,(x-.5)*C,(y-.5)*C,C,b.color,'floating');ctx.restore()}
+for(const b of floating){ctx.save();ctx.translate(b.x*C,(b.y+displayOffset(b))*C);ctx.rotate(b.a);for(const [x,y] of b.local)tile(ctx,(x-.5)*C,(y-.5)*C,C,b.color,b.playbackLocked?'fixed':'floating');ctx.restore()}
 if(active){let g=active.y;while(valid(active,active.x,g+1,active.cells))g++;if(g!==active.y){ctx.strokeStyle='#b1e3ee70';ctx.lineWidth=2;for(const [x,y] of occupied(active,active.x,g))ctx.strokeRect(x*C+5,y*C+5,C-10,C-10)}for(const [x,y] of occupied(active))tile(ctx,x*C,y*C,C,active.color,'active')}
 const supports=grid();
+for(const b of floating)if(b.playbackLocked)for(const c of bodyCells(b))supports.set(key(...c),b);
 for(const p of fixed)drawContactEdges(p.cells,supports);
+for(const b of floating)if(b.playbackLocked)drawContactEdges(bodyCells(b),supports);
 if(!settling){for(const b of floating)drawContactEdges(bodyCells(b),supports,bobOffset(b))}
 if(active)drawContactEdges(occupied(active),supports);
 }
 function frame(now){let dt=Math.min(.05,(now-(last||now))/1000);last=now;if(running&&!paused&&!over){let n=Math.max(1,Math.ceil(dt/.0125));for(let i=0;i<n&&!over;i++)step(dt/n)}render(dt);requestAnimationFrame(frame)}
 $('start').onclick=reset;$('restart').onclick=reset;$('pause').onclick=()=>{if(!running||over)return;paused=!paused;$('pause').textContent=paused?'Resume':'Pause'};
-$('threshold').oninput=e=>{threshold=+e.target.value;$('thresholdValue').textContent=threshold;if(running&&!settling){releaseWeak();waterline();refresh()}};
-$('buoyancy').oninput=e=>{buoyancy=+e.target.value;$('buoyancyValue').textContent=buoyancy.toFixed(1)+'×'};
+$('threshold').oninput=e=>{if(settling)return;threshold=+e.target.value;$('thresholdValue').textContent=threshold;if(running&&!settling){releaseWeak();waterline();refresh()}};
+$('buoyancy').oninput=e=>{if(settling)return;buoyancy=+e.target.value;$('buoyancyValue').textContent=buoyancy.toFixed(1)+'×'};
 const keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'rotate',ArrowDown:'down',' ':'drop'};
 window.addEventListener('keydown',e=>{if(e.target instanceof HTMLInputElement||e.target instanceof HTMLButtonElement&&e.code==='Space')return;if(keys[e.key]){e.preventDefault();if(!e.repeat||['left','right','down'].includes(keys[e.key]))action(keys[e.key])}else if(e.key.toLowerCase()==='p')$('pause').click()});
 for(const b of document.querySelectorAll('[data-act]')){let delay=null,repeat=null;const stop=()=>{clearTimeout(delay);clearInterval(repeat);delay=repeat=null};b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);action(b.dataset.act);if(['left','right','down'].includes(b.dataset.act))delay=setTimeout(()=>repeat=setInterval(()=>action(b.dataset.act),80),220)});for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,stop);b.addEventListener('click',e=>{if(e.detail===0)action(b.dataset.act)})}
