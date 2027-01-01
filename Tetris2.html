@@ -31,14 +31,14 @@ const VERTICAL_WATER_LINEAR=.32,VERTICAL_WATER_QUADRATIC=.55,SURFACE_DAMPING=1.8
 // into place at a bounded speed. Welds never reach across a large offset.
 const FINAL_SNAP=.035,ALIGN_STEP=.004,WELD_ALIGN_REACH=.20;
 // A released piece's cement becomes active at the first end of its descent.
-const CEMENT_GAP=.018,CEMENT_MAX_SPEED=.5,VERTICAL_STOP=.025,TURN_TIME_SCALE=2,MIN_TURN_WAIT=1.0*TURN_TIME_SCALE;
+const CEMENT_GAP=.018,CEMENT_MAX_SPEED=.5,VERTICAL_STOP=.025,TURN_TIME_SCALE=2,MIN_TURN_WAIT=1.0*TURN_TIME_SCALE,MAX_TURN_WAIT=3.0*TURN_TIME_SCALE;
 const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
 const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f9c'];
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
 const MATERIALS={
   normal:{label:'Standard',density:DENSITY,symbol:''},
   ballast:{label:'Ballast',density:1.04,color:'#4a5668',symbol:'−',hint:'Heavy · lowers structure'},
-  flotation:{label:'Flotation',density:.35,color:'#e5f6ff',symbol:'+',hint:'Light · lifts structure'},
+  flotation:{label:'Flotation',density:.12,color:'#e5f6ff',symbol:'+',hint:'Light · lifts structure'},
   solvent:{label:'Solvent',density:DENSITY,color:'#b4f052',symbol:'S',hint:'Dissolves joints on contact'}
 };
 const material=c=>MATERIALS[c.kind]||MATERIALS.normal;
@@ -47,8 +47,8 @@ const cellMass=c=>material(c).density;
 let weldLinks=new Set(),specialBag=[],untilSpecial=10+Math.floor(Math.random()*6);
 const $=id=>document.getElementById(id);
 const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
-let bodies=[],bonds=[],bag=[],piece=null,queuedPiece=null,serial=0,placed=0,rows=0,score=0,chain=0,bestChain=0,over=false,settling=0,time=0,acc=0,last=0,rowTimer=0;
-let dissolves=[],clearBanner=null;
+let bodies=[],bonds=[],bag=[],piece=null,queuedPiece=null,serial=0,placed=0,rows=0,score=0,chain=0,bestChain=0,over=false,settling=0,time=0,acc=0,last=0,rowTimer=0,turnDeadline=0;
+let dissolves=[],clearBanner=null,solventBanner=null;
 const DISSOLVE_TIME=.65,BANNER_TIME=1.05;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const dot=(a,b)=>a.x*b.x+a.y*b.y;
@@ -117,9 +117,9 @@ function drop(){
   }
   const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>piece.kind!=='solvent'&&exposed(c,d)),kind:piece.kind,color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)-1)<EPS)link(cells[i].id,cells[j].id);
-  const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=MIN_TURN_WAIT;updateUI();drawEditor();
+  const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;released.dropTurn=placed+1;bodies.push(released);placed++;piece=null;settling=MIN_TURN_WAIT;turnDeadline=time+MAX_TURN_WAIT;updateUI();drawEditor();
 }
-function reset(){bodies=[];bonds=[];weldLinks.clear();specialBag=[];untilSpecial=10+Math.floor(Math.random()*6);bag=[];piece=null;queuedPiece=null;serial=placed=rows=score=chain=bestChain=0;dissolves=[];clearBanner=null;over=false;settling=time=acc=rowTimer=0;$('overlay').hidden=true;nextPiece()}
+function reset(){bodies=[];bonds=[];weldLinks.clear();specialBag=[];untilSpecial=10+Math.floor(Math.random()*6);bag=[];piece=null;queuedPiece=null;serial=placed=rows=score=chain=bestChain=0;dissolves=[];clearBanner=solventBanner=null;over=false;settling=time=acc=rowTimer=turnDeadline=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
 function sat(A,B){
   const aa=axes(A.a),bb=axes(B.a),delta=sub(B,A);let depth=Infinity,n=null;
@@ -218,7 +218,12 @@ function rowTarget(b){
   }
   const natural=(lo+hi)/2,cy=natural+offsets[0];
   const y=natural+Math.ceil(cy-.5-1e-5)+.5-cy;
-  const target={y,bias:natural-y};b.rowTargets.set(key,target);return target;
+  // Quantising draft to a lower row can cancel a special piece's lift.
+  // Keep the ordinary grid behaviour, but let weighted assemblies find
+  // their actual hydrostatic equilibrium, including fractional rows.
+  const weighted=b.cells.some(c=>c.kind==='flotation'||c.kind==='ballast');
+  const target=weighted?{y:natural,bias:0,grid:false}:{y,bias:natural-y,grid:true};
+  b.rowTargets.set(key,target);return target;
 }
 function integrate(b,dt){
   // Translation-only rigid bodies: gravity, buoyancy, drag and collisions
@@ -298,7 +303,7 @@ function settleColumns(b){
 }
 function settleRows(b){
   if(b.awaitLanding||b.entering||Math.abs(b.vy)>ROW_SPEED)return;
-  const draft=rowTarget(b);if(!draft)return;
+  const draft=rowTarget(b);if(!draft||!draft.grid)return;
   const y=draft.y;
   if(!readyToSnap(y-b.y,b.vy,ROW_SNAP))return;
   if(tryGridPose(b,b.x,y))b.vy=0;
@@ -360,13 +365,20 @@ function contacts(){
       if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
       const hit=sat(A,B);if(!hit)continue;
       if(hit.depth>0)collide(a,b,hit.n,hit.p,hit.depth);
+      // A dropped piece can land on a raft which is itself moving down.
+      // Use the relative speed at a supporting contact as well as the
+      // absolute vertical reversal to detect the end of its first fall.
+      if(hit.depth>=-.015&&Math.abs(a.vy-b.vy)<=.06){
+        if(hit.n.y>.9)a.supported=true;
+        if(hit.n.y<-.9)b.supported=true;
+      }
     }
   }
 }
 function updateLanding(b){
   // A freshly spawned piece is initially stationary; do not mistake that
   // for landing. The descending motion is observed before contact impulses.
-  if(b.awaitLanding&&b.hasDescended&&b.vy<=VERTICAL_STOP)b.awaitLanding=false;
+  if(b.awaitLanding&&b.hasDescended&&(b.vy<=VERTICAL_STOP||b.supported))b.awaitLanding=false;
 }
 function applyCement(){
   // Both assemblies must have finished their first descent AND be moving
@@ -436,15 +448,15 @@ function rebuildFragments(removed){
       }
       const fragment=makeBody(cells,velocity(body,center));
       fragment.awaitLanding=body.awaitLanding;fragment.hasDescended=body.hasDescended;
-      fragment.entering=body.entering;
+      fragment.entering=body.entering;fragment.dropTurn=body.dropTurn;fragment.supported=body.supported;
       next.push(fragment);
     }
   }
   bodies=next;
 }
 function applySolvent(){
-  // A solvent piece is consumed on its first contact with a solid piece;
-  // only external cement joints incident to the touched cells are removed.
+  // Solvent remains solid in water and on bare blocks. It is consumed
+  // only if at least one actual external cement joint is dissolved.
   const cache=bodies.map(b=>({b,cells:worlds(b)}));
   for(const {b,cells} of cache){
     if(!cells.every(c=>c.kind==='solvent'))continue;
@@ -456,9 +468,12 @@ function applySolvent(){
       }
     }
     if(!touched.size)continue;
+    const cut=bonds.filter(([a,d])=>weldLinks.has(bondKey(a,d))&&(touched.has(a)||touched.has(d)));
+    if(!cut.length)continue;
+    const cutKeys=new Set(cut.map(([a,d])=>bondKey(a,d)));
     const byId=new Map(cache.flatMap(o=>o.cells).map(c=>[c.id,c]));
     bonds=bonds.filter(([a,d])=>{
-      const key=bondKey(a,d);if(!weldLinks.has(key)||!touched.has(a)&&!touched.has(d))return true;
+      const key=bondKey(a,d);if(!cutKeys.has(key))return true;
       weldLinks.delete(key);
       const p=byId.get(a),q=byId.get(d);
       if(p&&q)for(const [u,v] of [[p,q],[q,p]]){
@@ -468,6 +483,7 @@ function applySolvent(){
       return false;
     });
     dissolves.push({age:0,cells:cells.map(({x,y,color,id})=>({x,y,color,id})),solvent:true});
+    solventBanner={age:0,count:cut.length};
     rebuildFragments(new Set(cells.map(c=>c.id)));return true;
   }
   return false;
@@ -475,7 +491,7 @@ function applySolvent(){
 function tick(dt){
   if(over)return;time+=dt;
   for(const b of bodies){
-    integrate(b,dt);
+    b.supported=false;integrate(b,dt);
     if(b.awaitLanding&&b.vy>VERTICAL_STOP)b.hasDescended=true;
     if(b.entering&&worlds(b).every(c=>c.y-ext(c.a)>=-EPS))b.entering=false;
   }
@@ -493,8 +509,10 @@ function tick(dt){
   if(settling>0){
     settling-=dt;
     if(settling<=0){
-      // Do not hand the player another piece while this one is still falling.
-      if(bodies.some(b=>b.awaitLanding))settling=dt;
+      // Give this drop time to land but never let persistent downward
+      // drift (or an older fragment) hold the input controls indefinitely.
+      // The timeout does NOT arm cement or stop the live simulation.
+      if(time<turnDeadline&&bodies.some(b=>b.dropTurn===placed&&b.awaitLanding))settling=dt;
       else{settling=0;nextPiece()}
     }
   }
@@ -534,6 +552,7 @@ function advanceEffects(dt){
   for(const effect of dissolves)effect.age+=dt;
   dissolves=dissolves.filter(effect=>effect.age<DISSOLVE_TIME);
   if(clearBanner){clearBanner.age+=dt;if(clearBanner.age>=BANNER_TIME)clearBanner=null}
+  if(solventBanner){solventBanner.age+=dt;if(solventBanner.age>=BANNER_TIME)solventBanner=null}
 }
 function drawDissolves(){
   // These are separate visual snapshots, not physical cells or obstacles.
@@ -562,18 +581,19 @@ function drawDissolves(){
   }
 }
 function drawClearBanner(){
-  if(!clearBanner)return;
-  const b=clearBanner,t=b.age/BANNER_TIME;
+  if(!clearBanner&&!solventBanner)return;
+  const solvent=!clearBanner,b=clearBanner||solventBanner,t=b.age/BANNER_TIME;
   ctx.save();ctx.globalAlpha=Math.min(1,(1-t)*4);
   ctx.font='bold 27px system-ui';ctx.textAlign='center';
   ctx.lineWidth=5;ctx.strokeStyle='#09212e';ctx.lineJoin='round';
-  const label=b.chain>1?'CASCADE ×'+b.chain:(b.count===1?'ROW CLEARED':b.count+' ROWS CLEARED');
-  ctx.fillStyle=b.chain>1?'#ffca70':'#d5fff5';
+  const label=solvent?'SOLVENT: '+b.count+(b.count===1?' JOINT':' JOINTS'):b.chain>1?'CASCADE ×'+b.chain:(b.count===1?'ROW CLEARED':b.count+' ROWS CLEARED');
+  ctx.fillStyle=solvent?'#b4f052':b.chain>1?'#ffca70':'#d5fff5';
   // Keep the banner out of the falling piece's initial spawn area.
   const y=(SURFACE-1)*C;
   ctx.strokeText(label,W*C/2,y);ctx.fillText(label,W*C/2,y);
   ctx.font='bold 22px system-ui';ctx.fillStyle='#f4ffff';
-  ctx.strokeText('+'+b.points,W*C/2,y+27);ctx.fillText('+'+b.points,W*C/2,y+27);
+  const detail=solvent?'Dissolved':'+'+b.points;
+  ctx.strokeText(detail,W*C/2,y+27);ctx.fillText(detail,W*C/2,y+27);
   ctx.restore();
 }
 function render(){
@@ -593,7 +613,7 @@ function render(){
   }
   drawDissolves();
   if(!over&&!piece&&settling>0){
-    const status=bodies.some(b=>b.awaitLanding)?'Falling…':'Resolving physics…';
+    const status=bodies.some(b=>b.dropTurn===placed&&b.awaitLanding)?'Falling…':'Resolving physics…';
     if($('status').textContent!==status)$('status').textContent=status;
   }
   if(piece&&!over){
