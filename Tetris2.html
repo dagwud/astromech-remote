@@ -612,13 +612,23 @@ function advanceDrill(dt){
   // so small alignment errors cannot destroy cells in adjacent columns.
   // Sweep the whole travelled column so rising fragments cannot escape
   // through a gap between physics ticks.
-  const cut=bodies.flatMap(worlds).filter(c=>Math.floor(c.x)===d.col&&c.y-ext(c.a)<=tip+EPS);
+  const hits=bodies.flatMap(worlds).filter(c=>Math.floor(c.x)===d.col&&c.y-ext(c.a)<=tip+EPS)
+    .sort((a,b)=>(a.y-ext(a.a))-(b.y-ext(b.a)));
+  // Process impacts from top to bottom, including multiple cells crossed
+  // in a single tick. The first reinforced cell stops this drill.
+  const stop=hits.findIndex(c=>c.reinforced);
+  const shield=stop<0?null:hits[stop],cut=stop<0?hits:hits.slice(0,stop);
+  if(shield){
+    const cell=shield.body.cells.find(c=>c.id===shield.id);if(cell)cell.reinforced=false;
+    dissolves.push({age:0,reinforcement:true,cells:[{x:shield.x,y:shield.y,id:shield.id,color:'#d5dde3'}]});
+  }
   if(cut.length){
     d.cutting=true;d.count+=cut.length;
     dissolves.push({age:0,cells:cut.map(({x,y,color,id})=>({x,y,color,id})),drill:true});
     rebuildFragments(new Set(cut.map(c=>c.id)));
   }
-  if(d.y>=H-.5){drillBanner={age:0,count:d.count};drill=null}
+  if(shield){drillBanner={age:0,count:d.count,blocked:true};drill=null}
+  else if(d.y>=H-.5){drillBanner={age:0,count:d.count};drill=null}
 }
 function tick(dt){
   if(over)return;time+=dt;
@@ -726,13 +736,13 @@ function drawClearBanner(){
   ctx.save();ctx.globalAlpha=Math.min(1,(1-t)*4);
   ctx.font='bold 27px system-ui';ctx.textAlign='center';
   ctx.lineWidth=5;ctx.strokeStyle='#09212e';ctx.lineJoin='round';
-  const label=delivery?(b.success?'CARGO DELIVERED':'CARGO LOST'):drilled?'DRILL COMPLETE':b.chain>1?'CASCADE ×'+b.chain:(b.count===1?'ROW CLEARED':b.count+' ROWS CLEARED');
+  const label=delivery?(b.success?'CARGO DELIVERED':'CARGO LOST'):drilled?(b.blocked?'DRILL STOPPED':'DRILL COMPLETE'):b.chain>1?'CASCADE ×'+b.chain:(b.count===1?'ROW CLEARED':b.count+' ROWS CLEARED');
   ctx.fillStyle=delivery?(b.success?'#9ff0bc':'#ff9a83'):drilled?'#f5ae51':b.chain>1?'#ffca70':'#d5fff5';
   // Keep the banner out of the falling piece's initial spawn area.
   const y=(SURFACE-1)*C;
   ctx.strokeText(label,W*C/2,y);ctx.fillText(label,W*C/2,y);
   ctx.font='bold 22px system-ui';ctx.fillStyle='#f4ffff';
-  const detail=delivery?b.detail:drilled?b.count+(b.count===1?' cell removed':' cells removed'):'+'+b.points;
+  const detail=delivery?b.detail:drilled?(b.blocked?'Reinforcement broken · '+b.count+' removed':b.count+(b.count===1?' cell removed':' cells removed')):'+'+b.points;
   ctx.strokeText(detail,W*C/2,y+27);ctx.fillText(detail,W*C/2,y+27);
   ctx.restore();
 }
