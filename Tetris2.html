@@ -38,12 +38,14 @@ const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
 const MATERIALS={
   normal:{label:'Standard',density:DENSITY,symbol:''},
   ballast:{label:'Ballast',density:1.04,color:'#4a5668',symbol:'−',hint:'Heavy · lowers structure'},
-  flotation:{label:'Flotation',density:.12,color:'#e5f6ff',symbol:'+',hint:'Light · lifts structure'},
+  flotation:{label:'Flotation',density:.12,color:'#e5f6ff',symbol:'↑',hint:'Lifts after settling'},
   solvent:{label:'Solvent',density:DENSITY,color:'#b4f052',symbol:'S',hint:'Dissolves joints on contact'}
 };
 const material=c=>MATERIALS[c.kind]||MATERIALS.normal;
 const bondKey=(a,b)=>a<b?a+':'+b:b+':'+a;
-const cellMass=c=>material(c).density;
+const cellMass=c=>c.kind==='flotation'&&c.liftActive===false?DENSITY:material(c).density;
+const pendingFlotation=b=>b.cells.some(c=>c.kind==='flotation'&&c.liftActive===false);
+const FOAM_REST_SPEED=.12,FOAM_REST_TIME=.22;
 let weldLinks=new Set(),specialBag=[],untilSpecial=10+Math.floor(Math.random()*6);
 const $=id=>document.getElementById(id);
 const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
@@ -66,7 +68,7 @@ function ext(a){return (Math.abs(Math.cos(a))+Math.abs(Math.sin(a)))/2}
 function makeBody(cells,v=V(0,0)){
   const m=cells.reduce((sum,c)=>sum+cellMass(c),0);
   const x=cells.reduce((s,c)=>s+c.x*cellMass(c),0)/m,y=cells.reduce((s,c)=>s+c.y*cellMass(c),0)/m;
-  const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],stripped:[...(c.stripped||[false,false,false,false])],kind:c.kind||'normal',color:c.color}));
+  const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],stripped:[...(c.stripped||[false,false,false,false])],kind:c.kind||'normal',liftActive:c.kind==='flotation'?c.liftActive!==false:undefined,color:c.color}));
   return {x,y,a:0,vx:v.x,vy:v.y,w:0,cells:local,m,I:local.reduce((s,c)=>s+cellMass(c)*(c.x*c.x+c.y*c.y+1/6),0)};
 }
 function link(a,b,welded=false){
@@ -115,7 +117,7 @@ function drop(){
       y=Math.min(y,c.y-e-q.y-1-.04);
     }
   }
-  const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>piece.kind!=='solvent'&&exposed(c,d)),kind:piece.kind,color:piece.color}));
+  const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>piece.kind!=='solvent'&&exposed(c,d)),kind:piece.kind,liftActive:piece.kind==='flotation'?false:undefined,color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)-1)<EPS)link(cells[i].id,cells[j].id);
   const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;released.dropTurn=placed+1;bodies.push(released);placed++;piece=null;settling=MIN_TURN_WAIT;turnDeadline=time+MAX_TURN_WAIT;updateUI();drawEditor();
 }
@@ -221,7 +223,7 @@ function rowTarget(b){
   // Quantising draft to a lower row can cancel a special piece's lift.
   // Keep the ordinary grid behaviour, but let weighted assemblies find
   // their actual hydrostatic equilibrium, including fractional rows.
-  const weighted=b.cells.some(c=>c.kind==='flotation'||c.kind==='ballast');
+  const weighted=b.cells.some(c=>c.kind==='flotation'&&c.liftActive!==false||c.kind==='ballast');
   const target=weighted?{y:natural,bias:0,grid:false}:{y,bias:natural-y,grid:true};
   b.rowTargets.set(key,target);return target;
 }
@@ -345,6 +347,7 @@ function weld(a,b,A,B,i,j){
 function merge(a,b){
   const cells=[...worlds(a),...worlds(b)],m=a.m+b.m,v=V((a.vx*a.m+b.vx*b.m)/m,(a.vy*a.m+b.vy*b.m)/m);
   const n=makeBody(cells,v);
+  n.dropTurn=Math.max(a.dropTurn||0,b.dropTurn||0);
   bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
 }
 function bottom(){return bodies.some(b=>worlds(b).some(c=>c.y+ext(c.a)>=H-.003))}
@@ -399,6 +402,48 @@ function applyCement(){
   }
   return false;
 }
+// Pending flotation acts exactly like standard material until it rests.
+// Cement is attempted before activation on every tick. Wait a little longer
+// if an adjacent face can genuinely be aligned; a blocked seam is not
+// a viable cement opportunity. Pose probes always restore both bodies.
+function foamWeldPosePossible(a,b,A,B,j){
+  const shift=sub(add(B,normal(B,j)),A),distance=Math.hypot(shift.x,shift.y);
+  if(distance>WELD_ALIGN_REACH)return false;
+  const old={x:a.x,y:a.y},step=distance<=FINAL_SNAP?1:ALIGN_STEP/distance;
+  a.x=old.x+shift.x*step;a.y=old.y+shift.y*step;
+  const stepClear=clearPose(a,b);
+  a.x=old.x+shift.x;a.y=old.y+shift.y;
+  const endClear=clearPose(a,b);Object.assign(a,old);
+  return stepClear&&endClear;
+}
+function hasFoamCementCandidate(b){
+  const own=worlds(b);
+  for(const other of bodies){
+    if(other===b)continue;
+    const adjacent=worlds(other);
+    for(const A of own)for(const B of adjacent){
+      if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
+      const hit=sat(A,B);if(!hit)continue;
+      for(const f of faceCandidates(A,B,hit))if(foamWeldPosePossible(b,other,A,B,f.j)||foamWeldPosePossible(other,b,B,A,f.i))return true;
+    }
+  }
+  return false;
+}
+function activateFlotation(dt){
+  for(let i=0;i<bodies.length;i++){
+    const b=bodies[i];if(!pendingFlotation(b))continue;
+    if(b.awaitLanding||Math.hypot(b.vx,b.vy)>FOAM_REST_SPEED){b.foamQuiet=0;continue}
+    b.foamQuiet=(b.foamQuiet||0)+dt;
+    if(b.foamQuiet<FOAM_REST_TIME)continue;
+    if(hasFoamCementCandidate(b))continue;
+    // Rebuild about the new centre of mass without moving a single cell.
+    // The cached draft and inertia are recomputed for the lighter assembly.
+    const cells=worlds(b).map(c=>c.kind==='flotation'?{...c,liftActive:true}:c);
+    const active=makeBody(cells,velocity(b));active.dropTurn=b.dropTurn;
+    active.hasDescended=b.hasDescended;active.entering=b.entering;
+    bodies[i]=active;
+  }
+}
 // A row may be at any vertical height, but needs twelve level, side-by-side
 // unit cells spanning the tank. Rotated/off-grid blocks do not count.
 function findRows(){
@@ -449,6 +494,8 @@ function rebuildFragments(removed){
       const fragment=makeBody(cells,velocity(body,center));
       fragment.awaitLanding=body.awaitLanding;fragment.hasDescended=body.hasDescended;
       fragment.entering=body.entering;fragment.dropTurn=body.dropTurn;fragment.supported=body.supported;
+      // Split fragments need to settle again before any unused lift activates.
+      fragment.foamQuiet=0;
       next.push(fragment);
     }
   }
@@ -504,7 +551,7 @@ function tick(dt){
   for(const b of bodies)settleColumns(b);
   for(const b of bodies)updateLanding(b);
   for(const b of bodies)settleRows(b);
-  applyCement();if(bottom()){lose();return}
+  applyCement();activateFlotation(dt);if(bottom()){lose();return}
   rowTimer+=dt;if(rowTimer>.10){rowTimer=0;clearRows()}
   if(settling>0){
     settling-=dt;
@@ -512,7 +559,7 @@ function tick(dt){
       // Give this drop time to land but never let persistent downward
       // drift (or an older fragment) hold the input controls indefinitely.
       // The timeout does NOT arm cement or stop the live simulation.
-      if(time<turnDeadline&&bodies.some(b=>b.dropTurn===placed&&b.awaitLanding))settling=dt;
+      if(time<turnDeadline&&bodies.some(b=>b.dropTurn===placed&&(b.awaitLanding||pendingFlotation(b))))settling=dt;
       else{settling=0;nextPiece()}
     }
   }
