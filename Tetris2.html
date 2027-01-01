@@ -23,9 +23,8 @@ const W=12,H=18,C=50,DENSITY=.92,G=14,DT=1/120,EPS=1e-7;
 // displaces exactly its weight at this row, with 8% above the water.
 // Other initial shapes round down to the same shallow visible freeboard.
 const SURFACE=6+(1-DENSITY);
-const QUARTER_TURN=Math.PI/2,ALIGN_SPRING=8,MAX_BOND_ROTATION=Math.PI/4+.015;
-const REST_ANGLE_SPRING=34,REST_ANGLE_DAMPING=6,ANGLE_UNLOCK_SPEED=1.05;
-const COLUMN_ANGLE=.12,COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,ANGLE_SNAP=.055,MAX_GRID_ADJUST=.15;
+const QUARTER_TURN=Math.PI/2;
+const COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,MAX_GRID_ADJUST=.15;
 const ROW_SNAP=.15,ROW_SPEED=.35;
 // A released piece's cement becomes active at the first end of its descent.
 const CEMENT_GAP=.018,VERTICAL_STOP=.025;
@@ -48,10 +47,10 @@ const pos=b=>V(b.x,b.y);
 function world(b,c){return {...c,...add(pos(b),rot(c,b.a)),a:c.a+b.a,body:b}}
 function worlds(b){return b.cells.map(c=>world(b,c))}
 function ext(a){return (Math.abs(Math.cos(a))+Math.abs(Math.sin(a)))/2}
-function makeBody(cells,v=V(0,0),w=0){
+function makeBody(cells,v=V(0,0)){
   const x=cells.reduce((s,c)=>s+c.x,0)/cells.length,y=cells.reduce((s,c)=>s+c.y,0)/cells.length;
   const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],color:c.color}));
-  return {x,y,a:0,vx:v.x,vy:v.y,w,cells:local,m:cells.length*DENSITY,I:DENSITY*local.reduce((s,c)=>s+c.x*c.x+c.y*c.y+1/6,0)};
+  return {x,y,a:0,vx:v.x,vy:v.y,w:0,cells:local,m:cells.length*DENSITY,I:DENSITY*local.reduce((s,c)=>s+c.x*c.x+c.y*c.y+1/6,0)};
 }
 function link(a,b){if(a!==b&&!bonds.some(e=>e[0]===a&&e[1]===b||e[0]===b&&e[1]===a))bonds.push([a,b])}
 function nextPiece(){
@@ -101,21 +100,19 @@ function sat(A,B){
   const bn=dot(B,n)-.5*bb.reduce((s,u)=>s+Math.abs(dot(n,u)),0);
   return {depth,n,p:add(mul(n,(an+bn)/2),mul(t,tc))};
 }
-function velocity(b,p){let r=sub(p,b);return V(b.vx-b.w*r.y,b.vy+b.w*r.x)}
-function apply(b,p,j){b.vx+=j.x/b.m;b.vy+=j.y/b.m;b.w+=cross(sub(p,b),j)/b.I}
+function velocity(b,p){return V(b.vx,b.vy)}
+function apply(b,p,j){b.vx+=j.x/b.m;b.vy+=j.y/b.m}
 function collide(a,b,n,p,depth){
   let ia=1/a.m,ib=b?1/b.m:0;
   let correction=Math.max(0,depth-.001)*.55/(ia+ib);
   a.x-=n.x*correction*ia;a.y-=n.y*correction*ia;if(b){b.x+=n.x*correction*ib;b.y+=n.y*correction*ib}
   const va=velocity(a,p),vb=b?velocity(b,p):V(0,0),relative=sub(va,vb),speed=dot(relative,n);
   if(speed<=0)return;
-  const ra=cross(sub(p,a),n),rb=b?cross(sub(p,b),n):0;
-  const denom=ia+ib+ra*ra/a.I+(b?rb*rb/b.I:0);
+  const denom=ia+ib;
   const j=-(1.025)*speed/denom;
   apply(a,p,mul(n,j));if(b)apply(b,p,mul(n,-j));
   const t=V(-n.y,n.x),vt=dot(sub(velocity(a,p),b?velocity(b,p):V(0,0)),t);
-  const ta=cross(sub(p,a),t),tb=b?cross(sub(p,b),t):0;
-  const td=ia+ib+ta*ta/a.I+(b?tb*tb/b.I:0);
+  const td=ia+ib;
   const f=clamp(-vt/td,-Math.abs(j)*.45,Math.abs(j)*.45);
   apply(a,p,mul(t,f));if(b)apply(b,p,mul(t,-f));
 }
@@ -162,12 +159,8 @@ function buoyancyOf(b){
 // Grid alignment is relative to a real cell, not the centre of mass
 // (which may lie on a column boundary for an asymmetric or bonded shape).
 function columnTarget(b){
-  const cell=b.cells[0],angle=b.a+cell.a;
-  const error=Math.round(angle/QUARTER_TURN)*QUARTER_TURN-angle;
-  const a=b.a+error;
-  const cx=b.x+rot(cell,a).x;
-  const x=b.x+Math.round(cx-.5)+.5-cx;
-  return {x,a,error};
+  const cell=world(b,b.cells[0]);
+  return b.x+Math.round(cell.x-.5)+.5-cell.x;
 }
 // The natural draft of a cardinal body is where displaced water equals
 // its mass. Choose the first horizontal grid row at or BELOW that draft.
@@ -191,44 +184,20 @@ function rowTarget(b){
   const target={y,bias:natural-y};b.rowTargets.set(key,target);return target;
 }
 function integrate(b,dt){
-  // Once cardinal and resting, hold that orientation until a real impact
-  // gives the body enough angular momentum to rotate again.
-  if(b.restAngle!==undefined){
-    if(Math.abs(b.w)>ANGLE_UNLOCK_SPEED)delete b.restAngle;
-    else{b.a=b.restAngle;b.w=0}
-  }
-  const angle=b.a+b.cells[0].a;
-  const error=Math.round(angle/QUARTER_TURN)*QUARTER_TURN-angle;
-  const hydro=buoyancyOf(b);
-  const fraction=hydro.displaced/b.cells.length;
-  b.buoyancyArm=hydro.arm;
-  // A body is one assembly: all cells contribute mass, displacement and
-  // torque about the common centre of mass. No per-piece flotation.
-  const rowWeight=b.awaitLanding||b.entering?0:clamp(1-Math.abs(error)/COLUMN_ANGLE,0,1);
-  const bias=rowWeight?Math.min(0,rowTarget(b).bias)*rowWeight:0;
+  // Translation-only rigid bodies: gravity, buoyancy, drag and collisions
+  // act on the whole structure but never change its dropped orientation.
+  b.w=0;
+  const hydro=buoyancyOf(b),fraction=hydro.displaced/b.cells.length;
+  const bias=b.awaitLanding||b.entering?0:Math.min(0,rowTarget(b).bias);
   const effective=bias<0?hydro.cells.reduce((sum,c)=>sum+submerged(c.y+bias,c.a),0):hydro.displaced;
-  const fy=-G*Math.min(hydro.displaced,effective),t=-G*hydro.moment;
-  // During the initial fall retain physical buoyancy torque. Once landed,
-  // a strong cardinal servo dominates permanent off-axis loading: it must
-  // not settle at a diagonal equilibrium. Impacts can still turn it.
-  const falling=b.awaitLanding||b.entering;
-  const physical=t/b.I;
-  const angular=falling
-    ?physical+ALIGN_SPRING*error*(.35+.65*fraction)*Math.min(1,1.5/(b.I/b.m))
-    :clamp(physical,-8*Math.abs(error),8*Math.abs(error))+REST_ANGLE_SPRING*error-REST_ANGLE_DAMPING*b.w;
-  // Smoothly attract near-upright pieces to the nearest column. This is a
-  // horizontal guide only; free rotation, vertical buoyancy and gravity stay.
-  if(Math.abs(error)<COLUMN_ANGLE&&Math.abs(b.w)<1.2){
-    const target=columnTarget(b),weight=1-Math.abs(error)/COLUMN_ANGLE;
-    b.vx+=clamp(COLUMN_SPRING*(target.x-b.x)-COLUMN_DAMPING*b.vx,-14,14)*weight*dt;
-  }
-  b.vy+=(G+fy/b.m)*dt;if(b.restAngle===undefined)b.w+=angular*dt;
-  b.vx*=Math.exp(-(.12+2.5*fraction)*dt);b.vy*=Math.exp(-(.08+2.2*fraction)*dt);b.w*=Math.exp(-(.5+3*fraction)*dt);
-  b.vx=clamp(b.vx,-15,15);b.vy=clamp(b.vy,-20,20);b.w=clamp(b.w,-5,5);
-  b.x+=b.vx*dt;b.y+=b.vy*dt;b.a=wrap(b.a+b.w*dt);
+  const fy=-G*Math.min(hydro.displaced,effective);
+  b.vx+=clamp(COLUMN_SPRING*(columnTarget(b)-b.x)-COLUMN_DAMPING*b.vx,-14,14)*dt;
+  b.vy+=(G+fy/b.m)*dt;
+  b.vx*=Math.exp(-(.12+2.5*fraction)*dt);b.vy*=Math.exp(-(.08+2.2*fraction)*dt);
+  b.vx=clamp(b.vx,-15,15);b.vy=clamp(b.vy,-20,20);
+  b.x+=b.vx*dt;b.y+=b.vy*dt;
 }
-// Find cemented opposing faces at the actual contact. They may be tilted
-// up to 45 degrees: the bond will align them instead of freezing the tilt.
+// Cement only joins opposing faces; alignment may translate but never rotate.
 function normal(c,d){return rot(V(...DIR[d]),c.a)}
 function faceCandidates(A,B,hit){
   if(hit.depth< -CEMENT_GAP)return [];
@@ -238,7 +207,7 @@ function faceCandidates(A,B,hit){
     const u=normal(A,i),v=normal(B,j);
     if(dot(u,hit.n)<.69||dot(v,hit.n)>-.69)continue;
     const delta=wrap(B.a+j*QUARTER_TURN+Math.PI-i*QUARTER_TURN-A.a);
-    if(Math.abs(delta)>MAX_BOND_ROTATION)continue;
+    if(Math.abs(delta)>EPS)continue;
     const gapA=sub(add(B,v),A),gapB=sub(add(A,u),B);
     if(Math.min(Math.hypot(gapA.x,gapA.y),Math.hypot(gapB.x,gapB.y))>.85)continue;
     candidates.push({i,j,cost:Math.abs(delta)+.5*Math.min(Math.hypot(gapA.x,gapA.y),Math.hypot(gapB.x,gapB.y))});
@@ -259,66 +228,36 @@ function clearPose(moving,other){
 // Finish tiny corrections precisely, otherwise a fraction of a pixel of
 // overlap can hold a correctly sized block on the lip of a narrow opening.
 // Never move through an occupied cell or rotate a long assembly a large way.
-function tryGridPose(b,x,a,y=b.y){
-  const old={x:b.x,y:b.y,a:b.a};
-  if(Math.abs(x-old.x)<EPS&&Math.abs(y-old.y)<EPS&&Math.abs(a-old.a)<EPS)return false;
-  for(const c of b.cells){
-    const from=rot(c,old.a),to=rot(c,a);
-    const travel=Math.hypot(x-old.x+to.x-from.x,y-old.y+to.y-from.y)+Math.abs(a-old.a)*Math.SQRT1_2;
-    if(travel>MAX_GRID_ADJUST)return false;
-  }
-  b.x=x;b.y=y;b.a=a;
+function tryGridPose(b,x,y=b.y){
+  const old={x:b.x,y:b.y};
+  const travel=Math.hypot(x-old.x,y-old.y);
+  if(travel<EPS||travel>MAX_GRID_ADJUST)return false;
+  b.x=x;b.y=y;
   if(!clearPose(b,null)){Object.assign(b,old);return false}
   return true;
 }
 function settleColumns(b){
-  if(Math.abs(b.w)>.75||Math.abs(b.vx)>1.1)return;
-  const target=columnTarget(b);
-  if(Math.abs(target.error)>COLUMN_ANGLE)return;
-  const closeX=Math.abs(target.x-b.x)<=COLUMN_SNAP;
-  const closeA=Math.abs(target.error)<=ANGLE_SNAP;
-  // Prefer combined exact alignment because correcting only the angle or
-  // position can be blocked in a tight gap even when the complete pose fits.
-  if(closeX&&closeA&&tryGridPose(b,target.x,target.a)){b.vx=0;b.w=0;return}
-  if(closeA&&tryGridPose(b,b.x,target.a))b.w=0;
-  const cell=world(b,b.cells[0]),x=b.x+Math.round(cell.x-.5)+.5-cell.x;
-  if(Math.abs(x-b.x)<=COLUMN_SNAP&&tryGridPose(b,x,b.a))b.vx=0;
-}
-function settleCardinal(b){
-  if(b.awaitLanding||b.entering||Math.abs(b.w)>.75)return;
-  const target=columnTarget(b);
-  if(Math.abs(target.error)>ANGLE_SNAP)return;
-  if(Math.abs(target.error)>EPS){
-    // Small collision-safe pose correction; no rotation through neighbours.
-    const aligned=(Math.abs(target.x-b.x)<=COLUMN_SNAP&&tryGridPose(b,target.x,target.a))
-      ||tryGridPose(b,b.x,target.a);
-    if(!aligned)return;
-  }
-  b.a=wrap(target.a);b.restAngle=b.a;b.w=0;
+  if(Math.abs(b.vx)>1.1)return;
+  const x=columnTarget(b);
+  if(Math.abs(x-b.x)<=COLUMN_SNAP&&tryGridPose(b,x))b.vx=0;
 }
 function settleRows(b){
-  if(b.awaitLanding||b.entering||Math.abs(b.vy)>ROW_SPEED||Math.abs(b.w)>.45)return;
-  // Column/angle alignment happens first; only an almost cardinal body is
-  // eligible. The row target is recalculated for every new rigid assembly.
-  const target=columnTarget(b);
-  if(Math.abs(target.error)>ANGLE_SNAP)return;
+  if(b.awaitLanding||b.entering||Math.abs(b.vy)>ROW_SPEED)return;
   const y=rowTarget(b).y;
   if(Math.abs(y-b.y)>ROW_SNAP)return;
-  if(tryGridPose(b,b.x,b.a,y))b.vy=0;
+  if(tryGridPose(b,b.x,y))b.vy=0;
 }
 // A rigid bond always means complete matching edges and a shared lattice.
 // Move the smaller body first; all assemblies remain freely floating.
 // If that pose is obstructed, try the other body; otherwise leave them free.
 function tryAlignedWeld(a,b,A,B,i,j){
-  const old={x:a.x,y:a.y,a:a.a},u=normal(B,j);
-  const desiredAngle=wrap(B.a+j*QUARTER_TURN+Math.PI-i*QUARTER_TURN);
-  const delta=wrap(desiredAngle-A.a);
-  if(Math.abs(delta)>MAX_BOND_ROTATION)return false;
+  const old={x:a.x,y:a.y},u=normal(B,j);
+  // Contact faces must already oppose one another. Only a positional
+  // correction is permitted; neither constituent may change orientation.
+  if(dot(normal(A,i),u)>-1+EPS)return false;
   const goal=add(B,u),shift=sub(goal,A);
   if(Math.hypot(shift.x,shift.y)>.85)return false;
-  a.a=wrap(a.a+delta);
-  const local=a.cells.find(c=>c.id===A.id),offset=rot(local,a.a);
-  a.x=goal.x-offset.x;a.y=goal.y-offset.y;
+  a.x+=shift.x;a.y+=shift.y;
   if(!clearPose(a,b)){Object.assign(a,old);return false}
   link(A.id,B.id);return merge(a,b);
 }
@@ -328,8 +267,7 @@ function weld(a,b,A,B,i,j){
 }
 function merge(a,b){
   const cells=[...worlds(a),...worlds(b)],m=a.m+b.m,v=V((a.vx*a.m+b.vx*b.m)/m,(a.vy*a.m+b.vy*b.m)/m);
-  const n=makeBody(cells,v,0),r1=sub(a,n),r2=sub(b,n);
-  n.w=(a.I*a.w+b.I*b.w+cross(r1,V(a.vx*a.m,a.vy*a.m))+cross(r2,V(b.vx*b.m,b.vy*b.m)))/n.I;
+  const n=makeBody(cells,v);
   bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
 }
 function bottom(){return bodies.some(b=>worlds(b).some(c=>c.y+ext(c.a)>=H-.003))}
@@ -414,7 +352,7 @@ function clearRows(){
         const goal=add(c,normal(c,d));
         if(!cells.some(q=>q!==c&&Math.hypot(q.x-goal.x,q.y-goal.y)<.002))c.cement[d]=true;
       }
-      const fragment=makeBody(cells,velocity(body,center),body.w);
+      const fragment=makeBody(cells,velocity(body,center));
       fragment.awaitLanding=body.awaitLanding;fragment.hasDescended=body.hasDescended;
       fragment.entering=body.entering;
       next.push(fragment);
@@ -437,7 +375,6 @@ function tick(dt){
   for(let p=0;p<5;p++){contacts();if(bottom()){lose();return}}
   for(const b of bodies)settleColumns(b);
   for(const b of bodies)updateLanding(b);
-  for(const b of bodies)settleCardinal(b);
   for(const b of bodies)settleRows(b);
   applyCement();if(bottom()){lose();return}
   rowTimer+=dt;if(rowTimer>.10){rowTimer=0;clearRows()}
