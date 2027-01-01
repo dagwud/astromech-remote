@@ -403,7 +403,24 @@ function merge(a,b){
   n.dropTurn=Math.max(a.dropTurn||0,b.dropTurn||0);
   bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
 }
-function bottom(){return bodies.some(b=>worlds(b).some(c=>c.kind!=='cargo'&&c.y+ext(c.a)>=H-.003))}
+function hasCementJoint(cells){
+  const ids=new Set(cells.map(c=>c.id));
+  return bonds.some(([a,b])=>ids.has(a)&&ids.has(b)&&weldLinks.has(bondKey(a,b)));
+}
+function bottom(){
+  for(const b of bodies){
+    if(b.cargo)continue;
+    const depth=Math.max(...worlds(b).map(c=>c.y+ext(c.a)));
+    if(depth<H-.003)continue;
+    // A connected construction reaching the seabed still loses. A loose
+    // buoyant piece may be driven temporarily down by impact; the floor
+    // stops its descent and lets it recover without ending the game.
+    if(hasCementJoint(b.cells))return true;
+    b.y-=Math.max(0,depth-(H-.004));
+    if(b.vy>0)b.vy=0;
+  }
+  return false;
+}
 function lose(){over=true;settling=0;$('result').textContent=placed+' pieces placed · '+rows+' rows cleared · '+score+' points'+(bestChain>1?' · Best cascade ×'+bestChain:'');$('overlay').hidden=false;updateUI()}
 // Contact impulses are completely independent of cement activation.
 function contacts(){
@@ -550,6 +567,10 @@ function rebuildFragments(removed){
         const goal=add(c,normal(c,d));
         if(c.kind!=='cargo'&&!c.stripped?.[d]&&!cells.some(q=>q!==c&&Math.hypot(q.x-goal.x,q.y-goal.y)<.002))c.cement[d]=true;
       }
+      // Once the last external cement joint is severed, ballast becomes
+      // dormant again. Otherwise a successful salvage could leave a
+      // previously activated loose block that cannot ever float.
+      if(!hasCementJoint(cells))for(const c of cells)if(c.kind==='ballast')c.ballastActive=false;
       const fragment=makeBody(cells,velocity(body,center));
       fragment.awaitLanding=body.awaitLanding;fragment.hasDescended=body.hasDescended;
       fragment.entering=body.entering;fragment.dropTurn=body.dropTurn;fragment.supported=body.supported;
