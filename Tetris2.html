@@ -14,11 +14,15 @@
 <div class="layout">
 <section class="tankWrap"><div class="tank"><canvas id="board" width="600" height="900" aria-label="Floating construction tank. Tap or drag to position your next piece." tabindex="0"></canvas><div id="overlay" class="overlay" hidden><div><h2>Seabed reached</h2><p id="result"></p><button id="again" class="primary">Play again</button></div></div></div>
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
-<aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">12.0</strong></div></div>
+<aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">11.9</strong></div></div>
 <section class="panel nextPanel"><h2>Next piece</h2><canvas id="editor" width="440" height="320" aria-label="Next cemented piece"></canvas><div id="status" class="status" role="status">Ready to drop</div></section></aside></div></main>
 <script>
 "use strict";
-const W=12,H=18,SURFACE=6,C=50,DENSITY=.92,G=14,DT=1/120,EPS=1e-7;
+const W=12,H=18,C=50,DENSITY=.92,G=14,DT=1/120,EPS=1e-7;
+// Align the waterline just below the top of row 6. A flat first piece
+// displaces exactly its weight at this row, with 8% above the water.
+// Other initial shapes round down to the same shallow visible freeboard.
+const SURFACE=6+(1-DENSITY);
 const QUARTER_TURN=Math.PI/2,ALIGN_SPRING=8,MAX_BOND_ROTATION=Math.PI/4+.015;
 const COLUMN_ANGLE=.12,COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,ANGLE_SNAP=.055,MAX_GRID_ADJUST=.15;
 const ROW_SNAP=.15,ROW_SPEED=.35;
@@ -78,7 +82,7 @@ function drop(){
   }
   const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>exposed(c,d)),color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
-  const released=makeBody(cells);released.entering=y<0;released.wallReady=false;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
+  const released=makeBody(cells);released.entering=y<0;released.firstFloat=placed===0&&bodies.length===0;released.wallReady=false;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
 }
 function reset(){bodies=[];bonds=[];pins=new Set();bag=[];serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
@@ -313,6 +317,9 @@ function wallEligible(b,c){
   // The tank has no ceiling. A newly released piece may slide down a side
   // guide, but cannot bond just because its preview began flush with it.
   // Wall cement becomes active after reaching the water or another piece.
+  // The first piece must find its natural waterline before any wall
+  // bond can hold it at the deeper overshoot of its initial fall.
+  if(b.firstFloat&&(Math.abs(b.vy)>ROW_SPEED||Math.abs(b.y-rowTarget(b).y)>ROW_SNAP||Math.abs(columnTarget(b).error)>ANGLE_SNAP))return false;
   return !b.pinned&&!b.awaitLanding&&b.wallReady!==false&&c.y-ext(c.a)>=-EPS&&
     (!b.entering||worlds(b).every(q=>q.y-ext(q.a)>=-EPS));
 }
