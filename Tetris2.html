@@ -6,7 +6,7 @@
 <style>
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#071b26;color:#eaf7f8;--cyan:#82e0dc;--gold:#ffca70;--muted:#a6bec7}
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at top,#173d49,#071b26 65%)}main{max-width:1000px;margin:auto;padding:10px 12px 18px}header{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:0 auto 8px}h1{font-size:23px;letter-spacing:.07em;margin:0;color:#eaf7f8}h1 span{color:var(--cyan)}button{font:inherit;font-weight:650;background:#173743;color:#eaf7f8;border:1px solid #40616b;border-radius:9px;padding:9px 11px;cursor:pointer;touch-action:manipulation}button:active{transform:translateY(1px)}button:disabled{opacity:.38;cursor:default}button:focus-visible,canvas:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.primary{background:var(--cyan);color:#102b34;border-color:var(--cyan)}.layout{display:grid;grid-template-columns:auto minmax(215px,270px);justify-content:center;gap:12px}.tankWrap{min-width:0}.tank{height:min(calc(100dvh - 114px),calc((100vw - 307px)*1.5));aspect-ratio:2/3;position:relative;margin:auto;overflow:hidden;border:2px solid #52747e;border-radius:10px;background:#11303d;box-shadow:0 12px 30px #0005}#board{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}.controls{display:flex;gap:6px;margin-top:7px}.controls button{flex:1;font-size:20px;padding:7px 0}.controls .primary{flex:1.6;font-size:15px}.panel{background:#102a36;border:1px solid #32515e;border-radius:10px;padding:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:7px}.metric{background:#102a36;border:1px solid #32515e;border-radius:9px;padding:8px}.metric small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.metric strong{font-size:23px;font-variant-numeric:tabular-nums}aside{display:grid;align-content:start;gap:9px}h2{font-size:15px;margin:0 0 6px}p{font-size:13px;line-height:1.45;color:var(--muted);margin:5px 0 9px}#editor{width:100%;height:135px;display:block;background:#0b202c;border-radius:7px}.status{color:var(--cyan);min-height:1.4em;font-size:13px;font-weight:650}.status.danger{color:#ff9583}.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#061721c9;padding:20px;backdrop-filter:blur(3px)}.overlay[hidden]{display:none}.overlay h2{font-size:26px}.overlay p{font-size:15px}
-@media(max-width:700px){main{padding:7px 7px 15px}header{margin-bottom:5px}h1{font-size:19px}header button{padding:6px 10px;font-size:13px}.layout{display:flex;flex-direction:column;gap:6px;max-width:530px;margin:auto}aside{display:contents}.metrics{order:-3;grid-template-columns:repeat(3,1fr);gap:5px}.metric{padding:4px 8px}.metric strong{font-size:19px}.tankWrap{order:-2}.tank{height:min(calc(100dvh - 205px),calc((100vw - 14px)*1.5));min-height:220px;max-width:100%}.controls{margin-top:5px}.controls button{height:39px;padding:3px 0}.nextPanel{order:-1;display:grid;grid-template-columns:100px 1fr;grid-template-rows:1fr 1fr;align-items:center;gap:3px 10px;padding:6px 10px}.nextPanel h2{grid-column:2;grid-row:1;margin:0;align-self:end}.nextPanel .status{grid-column:2;grid-row:2;align-self:start}.nextPanel #editor{grid-column:1;grid-row:1/3;height:60px}}
+@media(max-width:700px){main{padding:7px 7px 15px}header{margin-bottom:5px}h1{font-size:19px}header button{padding:6px 10px;font-size:13px}.layout{display:flex;flex-direction:column;gap:6px;max-width:530px;margin:auto}aside{display:contents}.metrics{order:-3;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.metric{padding:4px 5px}.metric small{font-size:10px;letter-spacing:.02em}.metric strong{font-size:19px}.tankWrap{order:-2}.tank{height:min(calc(100dvh - 205px),calc((100vw - 14px)*1.5));min-height:220px;max-width:100%}.controls{margin-top:5px}.controls button{height:39px;padding:3px 0}.nextPanel{order:-1;display:grid;grid-template-columns:100px 1fr;grid-template-rows:1fr 1fr;align-items:center;gap:3px 10px;padding:6px 10px}.nextPanel h2{grid-column:2;grid-row:1;margin:0;align-self:end}.nextPanel .status{grid-column:2;grid-row:2;align-self:start}.nextPanel #editor{grid-column:1;grid-row:1/3;height:60px}}
 </style>
 </head>
 <body><main>
@@ -14,7 +14,7 @@
 <div class="layout">
 <section class="tankWrap"><div class="tank"><canvas id="board" width="600" height="900" aria-label="Floating construction tank. Tap or drag to position your next piece." tabindex="0"></canvas><div id="overlay" class="overlay" hidden><div><h2>Seabed reached</h2><p id="result"></p><button id="again" class="primary">Play again</button></div></div></div>
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
-<aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">11.9</strong></div></div>
+<aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Score</small><strong id="score">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">11.9</strong></div></div>
 <section class="panel nextPanel"><h2>Next piece</h2><canvas id="editor" width="440" height="320" aria-label="Next cemented piece"></canvas><div id="status" class="status" role="status">Ready to drop</div></section></aside></div></main>
 <script>
 "use strict";
@@ -33,7 +33,9 @@ const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
 const $=id=>document.getElementById(id);
 const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
-let bodies=[],bonds=[],bag=[],piece=null,queuedPiece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,rowTimer=0;
+let bodies=[],bonds=[],bag=[],piece=null,queuedPiece=null,serial=0,placed=0,rows=0,score=0,chain=0,bestChain=0,over=false,settling=0,time=0,acc=0,last=0,rowTimer=0;
+let dissolves=[],clearBanner=null;
+const DISSOLVE_TIME=.65,BANNER_TIME=1.05;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const dot=(a,b)=>a.x*b.x+a.y*b.y;
 const cross=(a,b)=>a.x*b.y-a.y*b.x;
@@ -73,6 +75,8 @@ function rotatePiece(){
 function setCol(x){if(piece)piece.col=clamp(Math.round(x),0,W-1-Math.max(...piece.cells.map(c=>c.x)))}
 function drop(){
   if(!piece||over||settling>0)return;
+  // Each placement starts a new cascade; late clears before the next drop still count.
+  chain=0;
   // Drop from the visible preview pose whenever there is room. Only
   // raise the entry point when an existing body obstructs its fall.
   let y=0;
@@ -88,7 +92,7 @@ function drop(){
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
   const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=MIN_TURN_WAIT;updateUI();drawEditor();
 }
-function reset(){bodies=[];bonds=[];bag=[];piece=null;queuedPiece=null;serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
+function reset(){bodies=[];bonds=[];bag=[];piece=null;queuedPiece=null;serial=placed=rows=score=chain=bestChain=0;dissolves=[];clearBanner=null;over=false;settling=time=acc=rowTimer=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
 function sat(A,B){
   const aa=axes(A.a),bb=axes(B.a),delta=sub(B,A);let depth=Infinity,n=null;
@@ -281,7 +285,7 @@ function merge(a,b){
   bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
 }
 function bottom(){return bodies.some(b=>worlds(b).some(c=>c.y+ext(c.a)>=H-.003))}
-function lose(){over=true;settling=0;$('result').textContent=placed+' pieces placed · '+rows+' rows cleared';$('overlay').hidden=false;updateUI()}
+function lose(){over=true;settling=0;$('result').textContent=placed+' pieces placed · '+rows+' rows cleared · '+score+' points'+(bestChain>1?' · Best cascade ×'+bestChain:'');$('overlay').hidden=false;updateUI()}
 // Contact impulses are completely independent of cement activation.
 function contacts(){
   for(const b of bodies){
@@ -348,7 +352,13 @@ function findRows(){
 }
 function clearRows(){
   const full=findRows();if(!full.length)return false;
-  const removed=new Set(full.flat().map(c=>c.id));rows+=full.length;flash=.55;
+  const removed=new Set(full.flat().map(c=>c.id));rows+=full.length;
+  // A simultaneous multi-row clear is one wave. Each later wave in the
+  // same placement multiplies the per-row points by its chain depth.
+  chain++;bestChain=Math.max(bestChain,chain);
+  const points=100*full.length*chain;score+=points;
+  for(const row of full)dissolves.push({age:0,cells:row.map(({x,y,color,id})=>({x,y,color,id}))});
+  clearBanner={age:0,points,chain,count:full.length};
   bonds=bonds.filter(e=>!e.some(id=>removed.has(id)));
   const adjacency=new Map();for(const [a,b] of bonds){if(!adjacency.has(a))adjacency.set(a,[]);if(!adjacency.has(b))adjacency.set(b,[]);adjacency.get(a).push(b);adjacency.get(b).push(a)}
   const next=[];
@@ -371,7 +381,7 @@ function clearRows(){
   bodies=next;updateUI();return true;
 }
 function tick(dt){
-  if(over)return;time+=dt;flash=Math.max(0,flash-dt);
+  if(over)return;time+=dt;
   for(const b of bodies){
     integrate(b,dt);
     if(b.awaitLanding&&b.vy>VERTICAL_STOP)b.hasDescended=true;
@@ -418,12 +428,58 @@ function drawEditor(){
   }
 }
 function updateUI(){
-  $('pieces').textContent=placed;$('rows').textContent=rows;
+  $('pieces').textContent=placed;$('rows').textContent=rows;$('score').textContent=score;
   const busy=over||!piece||settling>0;
   document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy);
   if(over)$('status').textContent='Seabed reached';
   else if(busy)$('status').textContent='Resolving physics…';
   else $('status').textContent='Ready to drop';
+}
+function advanceEffects(dt){
+  for(const effect of dissolves)effect.age+=dt;
+  dissolves=dissolves.filter(effect=>effect.age<DISSOLVE_TIME);
+  if(clearBanner){clearBanner.age+=dt;if(clearBanner.age>=BANNER_TIME)clearBanner=null}
+}
+function drawDissolves(){
+  // These are separate visual snapshots, not physical cells or obstacles.
+  for(const effect of dissolves){
+    const t=clamp(effect.age/DISSOLVE_TIME,0,1),row=effect.cells;
+    ctx.save();
+    const y=row.reduce((sum,c)=>sum+c.y,0)/row.length*C;
+    ctx.globalAlpha=(1-t)**2*.8;ctx.fillStyle='#d5fff5';
+    ctx.fillRect(0,y-2*(1-t),W*C,4*(1-t));
+    for(const c of row){
+      const x=c.x*C,cy=c.y*C;
+      // The solid block crumbles into a small shower of drifting fragments.
+      const shrink=Math.max(0,1-t*2.4),size=(C-3)*shrink;
+      ctx.globalAlpha=(1-t)**2;ctx.fillStyle=c.color;
+      if(size>0)ctx.fillRect(x-size/2,cy-size/2,size,size);
+      for(let j=0;j<9;j++){
+        const seed=c.id*41+j*73,angle=seed*2.399963;
+        const spread=C*(.15+.38*t),r=(.3+((seed%11)/11)*.7)*spread;
+        const px=x+Math.cos(angle)*r,py=cy+Math.sin(angle)*r-C*.24*t;
+        const psize=C*(.06+.07*(seed%5)/4)*(1-t*.6);
+        ctx.globalAlpha=(1-t)*.9;ctx.fillStyle=j%4===0?'#d5fff5':c.color;
+        ctx.fillRect(px-psize/2,py-psize/2,psize,psize);
+      }
+    }
+    ctx.restore();
+  }
+}
+function drawClearBanner(){
+  if(!clearBanner)return;
+  const b=clearBanner,t=b.age/BANNER_TIME;
+  ctx.save();ctx.globalAlpha=Math.min(1,(1-t)*4);
+  ctx.font='bold 27px system-ui';ctx.textAlign='center';
+  ctx.lineWidth=5;ctx.strokeStyle='#09212e';ctx.lineJoin='round';
+  const label=b.chain>1?'CASCADE ×'+b.chain:(b.count===1?'ROW CLEARED':b.count+' ROWS CLEARED');
+  ctx.fillStyle=b.chain>1?'#ffca70':'#d5fff5';
+  // Keep the banner out of the falling piece's initial spawn area.
+  const y=(SURFACE-1)*C;
+  ctx.strokeText(label,W*C/2,y);ctx.fillText(label,W*C/2,y);
+  ctx.font='bold 22px system-ui';ctx.fillStyle='#f4ffff';
+  ctx.strokeText('+'+b.points,W*C/2,y+27);ctx.fillText('+'+b.points,W*C/2,y+27);
+  ctx.restore();
 }
 function render(){
   ctx.clearRect(0,0,W*C,H*C);
@@ -440,6 +496,7 @@ function render(){
     const n=mul(d,1/Math.hypot(d.x,d.y));const cemented=DIR.some((_,i)=>p.cement[i]&&dot(normal(p,i),n)>.9||q.cement[i]&&dot(normal(q,i),n)<-.9);
     if(!cemented)continue;const x=(p.x+q.x)*C/2,y=(p.y+q.y)*C/2;ctx.beginPath();ctx.moveTo(x-n.y*C*.36,y+n.x*C*.36);ctx.lineTo(x+n.y*C*.36,y-n.x*C*.36);ctx.stroke()
   }
+  drawDissolves();
   if(!over&&!piece&&settling>0){
     const status=bodies.some(b=>b.awaitLanding)?'Falling…':'Resolving physics…';
     if($('status').textContent!==status)$('status').textContent=status;
@@ -450,7 +507,7 @@ function render(){
     ctx.save();ctx.globalAlpha=.79;for(const c of piece.cells)tile(ctx,(piece.col+c.x+.5)*C,(c.y+.5)*C,C,piece.color,c.cement);ctx.restore();
     ctx.strokeStyle='#d5f7f7a0';ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(piece.col*C,height*C+4);ctx.lineTo((piece.col+Math.max(...piece.cells.map(c=>c.x))+1)*C,height*C+4);ctx.stroke();ctx.setLineDash([]);
   }
-  if(flash>0){ctx.fillStyle='rgba(120,255,221,'+(flash*.15)+')';ctx.fillRect(0,0,W*C,H*C);ctx.fillStyle='#e4fff3';ctx.font='bold 27px system-ui';ctx.textAlign='center';ctx.fillText('ROW CLEARED',W*C/2,30)}
+  drawClearBanner();
   const depth=all.length?Math.max(...all.map(c=>c.y+ext(c.a))):SURFACE,clearance=Math.max(0,H-depth);
   $('clearance').textContent=clearance.toFixed(1);
   $('clearance').style.color=clearance<2?'#ff9583':'';
@@ -465,7 +522,7 @@ document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click'
 $('restart').onclick=$('again').onclick=reset;
 window.addEventListener('keydown',e=>{if(e.target instanceof HTMLButtonElement&&e.code==='Space')return;const keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'rotate',ArrowDown:'drop',' ':'drop'};if(keys[e.key]){e.preventDefault();if(!e.repeat||e.key==='ArrowLeft'||e.key==='ArrowRight')action(keys[e.key])}});
 function frame(now){
-  const elapsed=Math.min(.05,(now-(last||now))/1000);last=now;acc+=elapsed*(settling>0?TURN_TIME_SCALE:1);
+  const elapsed=Math.min(.05,(now-(last||now))/1000);last=now;advanceEffects(elapsed);acc+=elapsed*(settling>0?TURN_TIME_SCALE:1);
   while(acc>=DT){tick(DT);acc-=DT}
   render();requestAnimationFrame(frame);
 }
