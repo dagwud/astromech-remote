@@ -33,7 +33,7 @@ const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
 const $=id=>document.getElementById(id);
 const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
-let bodies=[],bonds=[],bag=[],piece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,rowTimer=0;
+let bodies=[],bonds=[],bag=[],piece=null,queuedPiece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,rowTimer=0;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const dot=(a,b)=>a.x*b.x+a.y*b.y;
 const cross=(a,b)=>a.x*b.y-a.y*b.x;
@@ -53,10 +53,14 @@ function makeBody(cells,v=V(0,0)){
   return {x,y,a:0,vx:v.x,vy:v.y,w:0,cells:local,m:cells.length*DENSITY,I:DENSITY*local.reduce((s,c)=>s+c.x*c.x+c.y*c.y+1/6,0)};
 }
 function link(a,b){if(a!==b&&!bonds.some(e=>e[0]===a&&e[1]===b||e[0]===b&&e[1]===a))bonds.push([a,b])}
-function nextPiece(){
+function drawPiece(){
   if(!bag.length){bag=SHAPES.map((_,i)=>i);for(let i=bag.length-1;i>0;i--){let j=Math.random()*(i+1)|0;[bag[i],bag[j]]=[bag[j],bag[i]]}}
   let i=bag.pop(),cells=SHAPES[i].map(([x,y])=>({x,y,cement:DIR.map(([dx,dy])=>!SHAPES[i].some(([a,b])=>a===x+dx&&b===y+dy))}));
-  piece={cells,color:COLORS[i],col:Math.floor((W-Math.max(...cells.map(c=>c.x))-1)/2)};
+  return {cells,color:COLORS[i],col:Math.floor((W-Math.max(...cells.map(c=>c.x))-1)/2)};
+}
+function nextPiece(){
+  piece=queuedPiece||drawPiece();
+  queuedPiece=drawPiece();
   updateUI();drawEditor();
 }
 function exposed(c,d){let [dx,dy]=DIR[d];return !piece.cells.some(q=>q.x===c.x+dx&&q.y===c.y+dy)}
@@ -64,7 +68,7 @@ function rotatePiece(){
   if(!piece||over||settling>0)return;
   const c=piece.cells.map(q=>({x:-q.y,y:q.x,cement:[q.cement[3],q.cement[0],q.cement[1],q.cement[2]]}));
   const x=Math.min(...c.map(q=>q.x)),y=Math.min(...c.map(q=>q.y));
-  piece.cells=c.map(q=>({...q,x:q.x-x,y:q.y-y}));setCol(piece.col);drawEditor();
+  piece.cells=c.map(q=>({...q,x:q.x-x,y:q.y-y}));setCol(piece.col);
 }
 function setCol(x){if(piece)piece.col=clamp(Math.round(x),0,W-1-Math.max(...piece.cells.map(c=>c.x)))}
 function drop(){
@@ -84,7 +88,7 @@ function drop(){
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
   const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
 }
-function reset(){bodies=[];bonds=[];bag=[];serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
+function reset(){bodies=[];bonds=[];bag=[];piece=null;queuedPiece=null;serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
 function sat(A,B){
   const aa=axes(A.a),bb=axes(B.a),delta=sub(B,A);let depth=Infinity,n=null;
@@ -236,15 +240,21 @@ function tryGridPose(b,x,y=b.y){
   if(!clearPose(b,null)){Object.assign(b,old);return false}
   return true;
 }
+// Let physics carry a piece towards its target; only finish a negligible
+// correction, a nearly stationary body, or one moving away from the target.
+function readyToSnap(delta,speed,range){
+  const distance=Math.abs(delta);
+  return distance<=range&&(distance<=.002||Math.abs(speed)<=.025||delta*speed<=0);
+}
 function settleColumns(b){
   if(Math.abs(b.vx)>1.1)return;
   const x=columnTarget(b);
-  if(Math.abs(x-b.x)<=COLUMN_SNAP&&tryGridPose(b,x))b.vx=0;
+  if(readyToSnap(x-b.x,b.vx,COLUMN_SNAP)&&tryGridPose(b,x))b.vx=0;
 }
 function settleRows(b){
   if(b.awaitLanding||b.entering||Math.abs(b.vy)>ROW_SPEED)return;
   const y=rowTarget(b).y;
-  if(Math.abs(y-b.y)>ROW_SNAP)return;
+  if(!readyToSnap(y-b.y,b.vy,ROW_SNAP))return;
   if(tryGridPose(b,b.x,y))b.vy=0;
 }
 // A rigid bond always means complete matching edges and a shared lattice.
@@ -397,14 +407,15 @@ function tile(g,x,y,s,color,cement,a=0){
 }
 function drawEditor(){
   ec.clearRect(0,0,editor.width,editor.height);
-  if(!piece){ec.fillStyle='#9db8c3';ec.textAlign='center';ec.font='25px system-ui';ec.fillText(over?'Game over':'Settling…',220,160);return}
-  const w=1+Math.max(...piece.cells.map(c=>c.x)),h=1+Math.max(...piece.cells.map(c=>c.y)),s=Math.min(78,300/w,250/h);
+  // Always preview the queued shape, including while the current one falls.
+  const next=queuedPiece;
+  if(!next)return;
+  const w=1+Math.max(...next.cells.map(c=>c.x)),h=1+Math.max(...next.cells.map(c=>c.y)),s=Math.min(78,300/w,250/h);
   const ox=(editor.width-w*s)/2,oy=(editor.height-h*s)/2;
-  for(const c of piece.cells){
+  for(const c of next.cells){
     const x=ox+(c.x+.5)*s,y=oy+(c.y+.5)*s;
-    tile(ec,x,y,s,piece.color,c.cement);
+    tile(ec,x,y,s,next.color,c.cement);
   }
-  $('status').textContent='Ready to drop';
 }
 function updateUI(){
   $('pieces').textContent=placed;$('rows').textContent=rows;
@@ -412,6 +423,7 @@ function updateUI(){
   document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy);
   if(over)$('status').textContent='Seabed reached';
   else if(busy)$('status').textContent='Resolving physics…';
+  else $('status').textContent='Ready to drop';
 }
 function render(){
   ctx.clearRect(0,0,W*C,H*C);
