@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Tideworks — Floating construction puzzle</title>
+<title>Tetris PLTFRMS — Tetris Platforms</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#071b26;color:#eaf7f8;--cyan:#82e0dc;--gold:#ffca70;--muted:#a6bec7}
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at top,#173d49,#071b26 65%)}main{max-width:1000px;margin:auto;padding:10px 12px 18px}header{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:0 auto 8px}h1{font-size:23px;letter-spacing:.07em;margin:0;color:#eaf7f8}h1 span{color:var(--cyan)}button{font:inherit;font-weight:650;background:#173743;color:#eaf7f8;border:1px solid #40616b;border-radius:9px;padding:9px 11px;cursor:pointer;touch-action:manipulation}button:active{transform:translateY(1px)}button:disabled{opacity:.38;cursor:default}button:focus-visible,canvas:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.primary{background:var(--cyan);color:#102b34;border-color:var(--cyan)}.layout{display:grid;grid-template-columns:auto minmax(215px,270px);justify-content:center;gap:12px}.tankWrap{min-width:0}.tank{height:min(calc(100dvh - 114px),calc((100vw - 307px)*1.5));aspect-ratio:2/3;position:relative;margin:auto;overflow:hidden;border:2px solid #52747e;border-radius:10px;background:#11303d;box-shadow:0 12px 30px #0005}#board{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}.controls{display:flex;gap:6px;margin-top:7px}.controls button{flex:1;font-size:20px;padding:7px 0}.controls .primary{flex:1.6;font-size:15px}.panel{background:#102a36;border:1px solid #32515e;border-radius:10px;padding:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:7px}.metric{background:#102a36;border:1px solid #32515e;border-radius:9px;padding:8px}.metric small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.metric strong{font-size:23px;font-variant-numeric:tabular-nums}aside{display:grid;align-content:start;gap:9px}h2{font-size:15px;margin:0 0 6px}p{font-size:13px;line-height:1.45;color:var(--muted);margin:5px 0 9px}#editor{width:100%;height:135px;display:block;background:#0b202c;border-radius:7px}.status{color:var(--cyan);min-height:1.4em;font-size:13px;font-weight:650}.status.danger{color:#ff9583}.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#061721c9;padding:20px;backdrop-filter:blur(3px)}.overlay[hidden]{display:none}.overlay h2{font-size:26px}.overlay p{font-size:15px}
@@ -10,7 +10,7 @@
 </style>
 </head>
 <body><main>
-<header><h1>TIDE<span>WORKS</span></h1><button id="restart">Restart</button></header>
+<header><h1>TETRIS <span>PLTFRMS</span></h1><button id="restart">Restart</button></header>
 <div class="layout">
 <section class="tankWrap"><div class="tank"><canvas id="board" width="600" height="900" aria-label="Floating construction tank. Tap or drag to position your next piece." tabindex="0"></canvas><div id="overlay" class="overlay" hidden><div><h2>Seabed reached</h2><p id="result"></p><button id="again" class="primary">Play again</button></div></div></div>
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
@@ -562,12 +562,10 @@ function tick(dt){
     }
   }
 }
-function tile(g,x,y,s,color,cement,a=0,kind='normal'){
+function tile(g,x,y,s,color,a=0,kind='normal'){
   g.save();g.translate(x,y);g.rotate(a);
   g.fillStyle=color;g.fillRect(-s/2+1.5,-s/2+1.5,s-3,s-3);
   g.fillStyle='#ffffff28';g.fillRect(-s/2+2,-s/2+2,s-4,4);g.fillStyle='#00000030';g.fillRect(-s/2+2,s/2-5,s-4,3);
-  g.strokeStyle='#ffca70';g.lineWidth=Math.max(3,s*.085);g.lineCap='round';
-  cement.forEach((on,i)=>{if(!on)return;const [dx,dy]=DIR[i];g.beginPath();g.moveTo(dx*s*.46-dy*s*.38,dy*s*.46+dx*s*.38);g.lineTo(dx*s*.46+dy*s*.38,dy*s*.46-dx*s*.38);g.stroke()});
   const symbol=MATERIALS[kind]?.symbol;
   if(symbol){g.fillStyle=kind==='ballast'?'#f5f8ff':'#19333a';g.font='bold '+(s*.52)+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(symbol,0,0)}
   g.restore();
@@ -582,7 +580,7 @@ function drawEditor(){
   const ox=(editor.width-w*s)/2,oy=(editor.height-h*s)/2;
   for(const c of next.cells){
     const x=ox+(c.x+.5)*s,y=oy+(c.y+.5)*s;
-    tile(ec,x,y,s,next.color,c.cement,0,next.kind);
+    tile(ec,x,y,s,next.color,0,next.kind);
   }
 }
 function updateUI(){
@@ -648,19 +646,13 @@ function render(){
   ctx.strokeStyle='#a9d7e011';ctx.lineWidth=1;ctx.beginPath();for(let x=1;x<W;x++){ctx.moveTo(x*C,0);ctx.lineTo(x*C,H*C)}for(let y=1;y<H;y++){ctx.moveTo(0,y*C);ctx.lineTo(W*C,y*C)}ctx.stroke();
   ctx.strokeStyle='#8ce8ef';ctx.lineWidth=2;ctx.beginPath();for(let x=0;x<=W*C;x+=4){const y=SURFACE*C+2.1*Math.sin(x*.032+time*2.2);x?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();
   ctx.fillStyle='#ce9478';ctx.fillRect(0,H*C-5,W*C,5);ctx.strokeStyle='#e0a38b80';ctx.lineWidth=2;for(let x=-10;x<W*C;x+=16){ctx.beginPath();ctx.moveTo(x,H*C);ctx.lineTo(x+6,H*C-6);ctx.stroke()}
-  const all=bodies.flatMap(worlds),byId=new Map(all.map(c=>[c.id,c]));
-  for(const c of all)tile(ctx,c.x*C,c.y*C,C,c.color,c.cement,c.a,c.kind);
-  // Cement joints between pieces are drawn as a gold seam.
-  ctx.strokeStyle='#ffe6a3';ctx.lineWidth=3;
-  for(const [a,b] of bonds){const p=byId.get(a),q=byId.get(b);if(!p||!q)continue;const d=sub(q,p);if(Math.hypot(d.x,d.y)<.8||Math.hypot(d.x,d.y)>1.2)continue;
-    const n=mul(d,1/Math.hypot(d.x,d.y));const cemented=weldLinks.has(bondKey(a,b));
-    if(!cemented)continue;const x=(p.x+q.x)*C/2,y=(p.y+q.y)*C/2;ctx.beginPath();ctx.moveTo(x-n.y*C*.36,y+n.x*C*.36);ctx.lineTo(x+n.y*C*.36,y-n.x*C*.36);ctx.stroke()
-  }
+  const all=bodies.flatMap(worlds);
+  for(const c of all)tile(ctx,c.x*C,c.y*C,C,c.color,c.a,c.kind);
   drawDissolves();
   if(drill){
     ctx.save();ctx.fillStyle='#f5ae5124';ctx.fillRect(drill.col*C,0,C,H*C);
     ctx.strokeStyle='#f5ae51a0';ctx.lineWidth=2;ctx.setLineDash([5,6]);ctx.beginPath();ctx.moveTo((drill.col+.5)*C,0);ctx.lineTo((drill.col+.5)*C,drill.y*C);ctx.stroke();ctx.setLineDash([]);ctx.restore();
-    tile(ctx,(drill.col+.5)*C,drill.y*C,C,MATERIALS.drill.color,[false,false,false,false],0,'drill');
+    tile(ctx,(drill.col+.5)*C,drill.y*C,C,MATERIALS.drill.color,0,'drill');
   }
   if(!over&&!piece&&settling>0){
     const status=drill?'Drilling…':bodies.some(b=>b.dropTurn===placed&&b.awaitLanding)?'Falling…':'Resolving physics…';
@@ -669,7 +661,7 @@ function render(){
   if(piece&&!over){
     const height=Math.max(...piece.cells.map(c=>c.y))+1;
     ctx.fillStyle='#9ee9e51c';ctx.fillRect(piece.col*C,0,(Math.max(...piece.cells.map(c=>c.x))+1)*C,H*C);
-    ctx.save();ctx.globalAlpha=.79;for(const c of piece.cells)tile(ctx,(piece.col+c.x+.5)*C,(c.y+.5)*C,C,piece.color,c.cement,0,piece.kind);ctx.restore();
+    ctx.save();ctx.globalAlpha=.79;for(const c of piece.cells)tile(ctx,(piece.col+c.x+.5)*C,(c.y+.5)*C,C,piece.color,0,piece.kind);ctx.restore();
     ctx.strokeStyle='#d5f7f7a0';ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(piece.col*C,height*C+4);ctx.lineTo((piece.col+Math.max(...piece.cells.map(c=>c.x))+1)*C,height*C+4);ctx.stroke();ctx.setLineDash([]);
   }
   drawClearBanner();
