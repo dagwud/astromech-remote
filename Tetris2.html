@@ -18,10 +18,10 @@
 <section class="panel nextPanel"><h2 id="nextTitle">Next piece</h2><canvas id="editor" width="440" height="320" aria-label="Next piece"></canvas><div id="status" class="status" role="status">Ready to drop</div></section></aside></div></main>
 <script>
 "use strict";
-const W=12,H=18,C=50,DENSITY=.50,G=14,DT=1/120,EPS=1e-7;
-// Align the waterline halfway through row 6, so a standard horizontal
-// 1×4 has exactly half of each cell above the surface at equilibrium.
-const SURFACE=6+(1-DENSITY);
+const W=12,H=18,C=50,DENSITY=2/3,G=14,DT=1/120,EPS=1e-7;
+// Keep the existing waterline; a standard block displaces two thirds
+// of its volume, leaving one third above water at equilibrium.
+const SURFACE=6.5;
 const QUARTER_TURN=Math.PI/2;
 const COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,MAX_GRID_ADJUST=.15;
 const VERTICAL_WATER_LINEAR=.32,VERTICAL_WATER_QUADRATIC=.55,SURFACE_DAMPING=1.8;
