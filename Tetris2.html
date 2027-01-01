@@ -18,10 +18,9 @@
 <section class="panel nextPanel"><h2 id="nextTitle">Next piece</h2><canvas id="editor" width="440" height="320" aria-label="Next piece"></canvas><div id="status" class="status" role="status">Ready to drop</div></section></aside></div></main>
 <script>
 "use strict";
-const W=12,H=18,C=50,DENSITY=.92,G=14,DT=1/120,EPS=1e-7;
-// Align the waterline just below the top of row 6. A flat first piece
-// displaces exactly its weight at this row, with 8% above the water.
-// Other initial shapes round down to the same shallow visible freeboard.
+const W=12,H=18,C=50,DENSITY=.50,G=14,DT=1/120,EPS=1e-7;
+// Align the waterline halfway through row 6, so a standard horizontal
+// 1×4 has exactly half of each cell above the surface at equilibrium.
 const SURFACE=6+(1-DENSITY);
 const QUARTER_TURN=Math.PI/2;
 const COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,MAX_GRID_ADJUST=.15;
@@ -40,7 +39,7 @@ const MATERIALS={
   ballast:{label:'Ballast',density:1.04,color:'#4a5668',symbol:'−',hint:'Adds weight after cementing'},
   flotation:{label:'Flotation',density:.12,color:'#e5f6ff',symbol:'↑',hint:'Lifts after settling'},
   drill:{label:'Drill',density:DENSITY,color:'#f5ae51',symbol:'▼',hint:'Cuts an entire column'},
-  cargo:{label:'Cargo',density:1.2,color:'#ce925c',symbol:'▤',hint:'Keep dry for 5 turns · +500'}
+  cargo:{label:'Cargo',density:0,color:'#ce925c',symbol:'▤',hint:'Keep dry for 5 turns · +500'}
 };
 const material=c=>MATERIALS[c.kind]||MATERIALS.normal;
 const bondKey=(a,b)=>a<b?a+':'+b:b+':'+a;
@@ -70,10 +69,13 @@ function world(b,c){return {...c,...add(pos(b),rot(c,b.a)),a:c.a+b.a,body:b}}
 function worlds(b){return b.cells.map(c=>world(b,c))}
 function ext(a){return (Math.abs(Math.cos(a))+Math.abs(Math.sin(a)))/2}
 function makeBody(cells,v=V(0,0)){
-  const m=cells.reduce((sum,c)=>sum+cellMass(c),0);
-  const x=cells.reduce((s,c)=>s+c.x*cellMass(c),0)/m,y=cells.reduce((s,c)=>s+c.y*cellMass(c),0)/m;
+  const m=cells.reduce((sum,c)=>sum+cellMass(c),0),cargo=cells.every(c=>c.kind==='cargo');
+  // Cargo has zero physical mass; its geometric centre is used for the
+  // visual falling/placement simulation, without dividing by zero.
+  const weight=c=>cargo?1:cellMass(c),denom=cargo?cells.length:m;
+  const x=cells.reduce((s,c)=>s+c.x*weight(c),0)/denom,y=cells.reduce((s,c)=>s+c.y*weight(c),0)/denom;
   const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],stripped:[...(c.stripped||[false,false,false,false])],kind:c.kind||'normal',liftActive:c.kind==='flotation'?c.liftActive!==false:undefined,ballastActive:c.kind==='ballast'?c.ballastActive!==false:undefined,color:c.color}));
-  return {x,y,a:0,vx:v.x,vy:v.y,w:0,cells:local,m,I:local.reduce((s,c)=>s+cellMass(c)*(c.x*c.x+c.y*c.y+1/6),0)};
+  return {x,y,a:0,vx:v.x,vy:v.y,w:0,cells:local,m,cargo,I:local.reduce((s,c)=>s+cellMass(c)*(c.x*c.x+c.y*c.y+1/6),0)};
 }
 function link(a,b,welded=false){
   if(a!==b&&!bonds.some(e=>e[0]===a&&e[1]===b||e[0]===b&&e[1]===a)){bonds.push([a,b]);if(welded)weldLinks.add(bondKey(a,b))}
@@ -152,9 +154,20 @@ function sat(A,B){
   return {depth,n,p:add(mul(n,(an+bn)/2),mul(t,tc))};
 }
 function velocity(b,p){return V(b.vx,b.vy)}
-function apply(b,p,j){b.vx+=j.x/b.m;b.vy+=j.y/b.m}
+function inertialMass(b){return b.cargo?b.cells.length:b.m}
+function apply(b,p,j){const m=inertialMass(b);b.vx+=j.x/m;b.vy+=j.y/m}
 function collide(a,b,n,p,depth){
-  let ia=1/a.m,ib=b?1/b.m:0;
+  if(b&&a.cargo!==b.cargo){
+    // Cargo uses one-way contacts: adjust the passenger, never the raft.
+    // Its game-logic descent must not apply force to construction pieces.
+    const passenger=a.cargo?a:b,platform=a.cargo?b:a,away=a.cargo?mul(n,-1):n;
+    const correction=Math.max(0,depth-.001)*.75;
+    passenger.x+=away.x*correction;passenger.y+=away.y*correction;
+    const approach=dot(sub(velocity(passenger,p),velocity(platform,p)),away);
+    if(approach<0){passenger.vx-=away.x*approach;passenger.vy-=away.y*approach}
+    return;
+  }
+  let ia=1/inertialMass(a),ib=b?1/inertialMass(b):0;
   let correction=Math.max(0,depth-.001)*.55/(ia+ib);
   a.x-=n.x*correction*ia;a.y-=n.y*correction*ia;if(b){b.x+=n.x*correction*ib;b.y+=n.y*correction*ib}
   const va=velocity(a,p),vb=b?velocity(b,p):V(0,0),relative=sub(va,vb),speed=dot(relative,n);
@@ -219,7 +232,7 @@ function columnTarget(b){
 // never grant extra lift to a structure whose real displacement is too low.
 function rowTarget(b){
   // A negatively or neutrally buoyant assembly has no unique floating draft.
-  if(b.m>=b.cells.length-EPS)return null;
+  if(b.cargo||b.m>=b.cells.length-EPS)return null;
   const cell=b.cells[0],angle=b.a+cell.a,turn=Math.round(angle/QUARTER_TURN);
   const key=((turn%4)+4)%4;
   b.rowTargets??=new Map();
@@ -245,6 +258,12 @@ function integrate(b,dt){
   // Translation-only rigid bodies: gravity, buoyancy, drag and collisions
   // act on the whole structure but never change its dropped orientation.
   b.w=0;
+  if(b.cargo){
+    // A massless container is animated falling and follows contacts, but
+    // contributes neither weight nor displacement to the floating system.
+    b.vx+=clamp(COLUMN_SPRING*(columnTarget(b)-b.x)-COLUMN_DAMPING*b.vx,-14,14)*dt;
+    b.vy=clamp(b.vy+G*dt,-20,20);b.x+=b.vx*dt;b.y+=b.vy*dt;return;
+  }
   const hydro=buoyancyOf(b),fraction=hydro.displaced/b.cells.length;
   const draft=b.awaitLanding||b.entering?null:rowTarget(b);
   const bias=draft?Math.min(0,draft.bias):0;
@@ -287,7 +306,7 @@ function clearPose(moving,other){
   const cs=worlds(moving);
   for(const c of cs){
     if(c.x-ext(c.a)<-.006||c.x+ext(c.a)>W+.006||c.y+ext(c.a)>=H)return false;
-    for(const o of bodies){if(o===moving)continue;for(const q of worlds(o)){
+    for(const o of bodies){if(o===moving||o.cargo&&!moving.cargo)continue;for(const q of worlds(o)){
       if(Math.abs(c.x-q.x)>1.45||Math.abs(c.y-q.y)>1.45)continue;
       const hit=sat(c,q);if(hit&&hit.depth>.008)return false;
     }}
@@ -389,8 +408,8 @@ function contacts(){
       // Use the relative speed at a supporting contact as well as the
       // absolute vertical reversal to detect the end of its first fall.
       if(hit.depth>=-.015&&Math.abs(a.vy-b.vy)<=.06){
-        if(hit.n.y>.9)a.supported=true;
-        if(hit.n.y<-.9)b.supported=true;
+        if(hit.n.y>.9&&!b.cargo)a.supported=true;
+        if(hit.n.y<-.9&&!a.cargo)b.supported=true;
       }
     }
   }
