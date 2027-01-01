@@ -5,8 +5,8 @@
 <title>Tideworks — Floating construction puzzle</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#071b26;color:#eaf7f8;--cyan:#82e0dc;--gold:#ffca70;--muted:#a6bec7}
-*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at top,#173d49,#071b26 65%)}main{max-width:1000px;margin:auto;padding:10px 12px 18px}header{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:0 auto 8px}h1{font-size:23px;letter-spacing:.07em;margin:0;color:#eaf7f8}h1 span{color:var(--cyan)}button{font:inherit;font-weight:650;background:#173743;color:#eaf7f8;border:1px solid #40616b;border-radius:9px;padding:9px 11px;cursor:pointer;touch-action:manipulation}button:active{transform:translateY(1px)}button:disabled{opacity:.38;cursor:default}button:focus-visible,canvas:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.primary{background:var(--cyan);color:#102b34;border-color:var(--cyan)}.layout{display:grid;grid-template-columns:auto minmax(215px,270px);justify-content:center;gap:12px}.tankWrap{min-width:0}.tank{height:min(calc(100dvh - 114px),calc((100vw - 307px)*1.5));aspect-ratio:2/3;position:relative;margin:auto;overflow:hidden;border:2px solid #52747e;border-radius:10px;background:#11303d;box-shadow:0 12px 30px #0005}#board{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}.controls{display:flex;gap:6px;margin-top:7px}.controls button{flex:1;font-size:20px;padding:7px 0}.controls .primary{flex:1.6;font-size:15px}.panel{background:#102a36;border:1px solid #32515e;border-radius:10px;padding:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:7px}.metric{background:#102a36;border:1px solid #32515e;border-radius:9px;padding:8px}.metric small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.metric strong{font-size:23px;font-variant-numeric:tabular-nums}aside{display:grid;align-content:start;gap:9px}h2{font-size:15px;margin:0 0 6px}p{font-size:13px;line-height:1.45;color:var(--muted);margin:5px 0 9px}#editor{width:100%;height:170px;display:block;touch-action:none;background:#0b202c;border-radius:7px;cursor:pointer}.editorActions{display:flex;gap:6px;margin-top:7px}.editorActions button{flex:1;font-size:12px;padding:7px 3px}.key{color:var(--gold)}.status{color:var(--cyan);min-height:1.4em;font-size:13px;font-weight:650}.status.danger{color:#ff9583}.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#061721c9;padding:20px;backdrop-filter:blur(3px)}.overlay[hidden]{display:none}.overlay h2{font-size:26px}.overlay p{font-size:15px}
-@media(max-width:700px){main{padding:7px 7px 15px}header{margin-bottom:5px}h1{font-size:19px}header button{padding:6px 10px;font-size:13px}.layout{display:flex;flex-direction:column;gap:6px;max-width:530px;margin:auto}aside{display:contents}.metrics{order:-3;grid-template-columns:repeat(3,1fr);gap:5px}.metric{padding:4px 8px}.metric strong{font-size:19px}.tankWrap{order:-2}.tank{height:min(calc(100dvh - 310px),calc((100vw - 14px)*1.5));min-height:220px;max-width:100%}.controls{margin-top:5px}.controls button{height:39px;padding:3px 0}.cementPanel{order:-1;display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:8px}.cementPanel h2,.cementPanel p,.cementPanel .status,.editorActions{grid-column:2}.cementPanel h2{grid-row:1}.cementPanel p{grid-row:2;margin:0}.cementPanel .status{grid-row:3}.cementPanel #editor{grid-column:1;grid-row:1/5;height:125px}.editorActions{grid-row:4;margin:0}.help{padding:8px}}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at top,#173d49,#071b26 65%)}main{max-width:1000px;margin:auto;padding:10px 12px 18px}header{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:0 auto 8px}h1{font-size:23px;letter-spacing:.07em;margin:0;color:#eaf7f8}h1 span{color:var(--cyan)}button{font:inherit;font-weight:650;background:#173743;color:#eaf7f8;border:1px solid #40616b;border-radius:9px;padding:9px 11px;cursor:pointer;touch-action:manipulation}button:active{transform:translateY(1px)}button:disabled{opacity:.38;cursor:default}button:focus-visible,canvas:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.primary{background:var(--cyan);color:#102b34;border-color:var(--cyan)}.layout{display:grid;grid-template-columns:auto minmax(215px,270px);justify-content:center;gap:12px}.tankWrap{min-width:0}.tank{height:min(calc(100dvh - 114px),calc((100vw - 307px)*1.5));aspect-ratio:2/3;position:relative;margin:auto;overflow:hidden;border:2px solid #52747e;border-radius:10px;background:#11303d;box-shadow:0 12px 30px #0005}#board{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}.controls{display:flex;gap:6px;margin-top:7px}.controls button{flex:1;font-size:20px;padding:7px 0}.controls .primary{flex:1.6;font-size:15px}.panel{background:#102a36;border:1px solid #32515e;border-radius:10px;padding:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:7px}.metric{background:#102a36;border:1px solid #32515e;border-radius:9px;padding:8px}.metric small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.metric strong{font-size:23px;font-variant-numeric:tabular-nums}aside{display:grid;align-content:start;gap:9px}h2{font-size:15px;margin:0 0 6px}p{font-size:13px;line-height:1.45;color:var(--muted);margin:5px 0 9px}#editor{width:100%;height:135px;display:block;background:#0b202c;border-radius:7px}.status{color:var(--cyan);min-height:1.4em;font-size:13px;font-weight:650}.status.danger{color:#ff9583}.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#061721c9;padding:20px;backdrop-filter:blur(3px)}.overlay[hidden]{display:none}.overlay h2{font-size:26px}.overlay p{font-size:15px}
+@media(max-width:700px){main{padding:7px 7px 15px}header{margin-bottom:5px}h1{font-size:19px}header button{padding:6px 10px;font-size:13px}.layout{display:flex;flex-direction:column;gap:6px;max-width:530px;margin:auto}aside{display:contents}.metrics{order:-3;grid-template-columns:repeat(3,1fr);gap:5px}.metric{padding:4px 8px}.metric strong{font-size:19px}.tankWrap{order:-2}.tank{height:min(calc(100dvh - 205px),calc((100vw - 14px)*1.5));min-height:220px;max-width:100%}.controls{margin-top:5px}.controls button{height:39px;padding:3px 0}.nextPanel{order:-1;display:grid;grid-template-columns:100px 1fr;grid-template-rows:1fr 1fr;align-items:center;gap:3px 10px;padding:6px 10px}.nextPanel h2{grid-column:2;grid-row:1;margin:0;align-self:end}.nextPanel .status{grid-column:2;grid-row:2;align-self:start}.nextPanel #editor{grid-column:1;grid-row:1/3;height:60px}}
 </style>
 </head>
 <body><main>
@@ -15,12 +15,11 @@
 <section class="tankWrap"><div class="tank"><canvas id="board" width="600" height="900" aria-label="Floating construction tank. Tap or drag to position your next piece." tabindex="0"></canvas><div id="overlay" class="overlay" hidden><div><h2>Seabed reached</h2><p id="result"></p><button id="again" class="primary">Play again</button></div></div></div>
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
 <aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">12.0</strong></div></div>
-<section class="panel cementPanel"><h2>Prepare next piece</h2><p>Tap an outside edge to toggle <span class="key">cement</span>. Rotate and position it, then drop.</p><canvas id="editor" width="440" height="320" tabindex="0" aria-label="Piece cement editor"></canvas><div id="status" class="status" role="status">Choose edges</div><div class="editorActions"><button id="all">Cement all</button><button id="none">Clear</button></div></section>
-<section class="panel help"><h2>Keep it afloat</h2><p>Cement becomes active when the dropped piece first stops descending. Touching faces then align and form permanent rigid bonds when there is space. Pieces favour 90° rotations and snap to nearby columns and buoyancy-aligned rows. Wall cement engages after a dropped piece reaches the water or another piece; the top is open. Full, level rows dissolve, and remaining pieces continue floating.</p><p>Water stays at two-thirds of the tank. Touch the seabed and the game ends. Tap or drag on the tank to position your piece. Keyboard: arrows, Space to drop.</p></section></aside></div></main>
+<section class="panel nextPanel"><h2>Next piece</h2><canvas id="editor" width="440" height="320" aria-label="Next cemented piece"></canvas><div id="status" class="status" role="status">Ready to drop</div></section></aside></div></main>
 <script>
 "use strict";
-const W=12,H=18,SURFACE=6,C=50,DENSITY=.88,G=14,DT=1/120,EPS=1e-7;
-const QUARTER_TURN=Math.PI/2,ALIGN_SPRING=26,MAX_BOND_ROTATION=Math.PI/4+.015;
+const W=12,H=18,SURFACE=6,C=50,DENSITY=.92,G=14,DT=1/120,EPS=1e-7;
+const QUARTER_TURN=Math.PI/2,ALIGN_SPRING=8,MAX_BOND_ROTATION=Math.PI/4+.015;
 const COLUMN_ANGLE=.12,COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,ANGLE_SNAP=.055,MAX_GRID_ADJUST=.15;
 const ROW_SNAP=.15,ROW_SPEED=.35;
 // A released piece's cement becomes active at the first end of its descent.
@@ -30,7 +29,7 @@ const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
 const $=id=>document.getElementById(id);
 const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
-let bodies=[],bonds=[],pins=new Set(),bag=[],piece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,editorHit=[],rowTimer=0;
+let bodies=[],bonds=[],pins=new Set(),bag=[],piece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,rowTimer=0;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const dot=(a,b)=>a.x*b.x+a.y*b.y;
 const cross=(a,b)=>a.x*b.y-a.y*b.x;
@@ -52,7 +51,7 @@ function makeBody(cells,v=V(0,0),w=0){
 function link(a,b){if(a!==b&&!bonds.some(e=>e[0]===a&&e[1]===b||e[0]===b&&e[1]===a))bonds.push([a,b])}
 function nextPiece(){
   if(!bag.length){bag=SHAPES.map((_,i)=>i);for(let i=bag.length-1;i>0;i--){let j=Math.random()*(i+1)|0;[bag[i],bag[j]]=[bag[j],bag[i]]}}
-  let i=bag.pop(),cells=SHAPES[i].map(([x,y])=>({x,y,cement:[false,false,false,false]}));
+  let i=bag.pop(),cells=SHAPES[i].map(([x,y])=>({x,y,cement:DIR.map(([dx,dy])=>!SHAPES[i].some(([a,b])=>a===x+dx&&b===y+dy))}));
   piece={cells,color:COLORS[i],col:Math.floor((W-Math.max(...cells.map(c=>c.x))-1)/2)};
   updateUI();drawEditor();
 }
@@ -64,7 +63,6 @@ function rotatePiece(){
   piece.cells=c.map(q=>({...q,x:q.x-x,y:q.y-y}));setCol(piece.col);drawEditor();
 }
 function setCol(x){if(piece)piece.col=clamp(Math.round(x),0,W-1-Math.max(...piece.cells.map(c=>c.x)))}
-function cementAll(on){if(over||settling>0||!piece)return;piece.cells.forEach(c=>c.cement=c.cement.map((_,d)=>on&&exposed(c,d)));drawEditor()}
 function drop(){
   if(!piece||over||settling>0)return;
   // Drop from the visible preview pose whenever there is room. Only
@@ -78,7 +76,7 @@ function drop(){
       y=Math.min(y,c.y-e-q.y-1-.04);
     }
   }
-  const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:c.cement,color:piece.color}));
+  const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>exposed(c,d)),color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
   const released=makeBody(cells);released.entering=y<0;released.wallReady=false;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
 }
@@ -121,6 +119,41 @@ function submerged(y,a){
   if(z<=0)return 0;if(z>=lo+hi)return 1;if(lo<1e-7)return clamp(z/hi,0,1);
   if(z<lo)return z*z/(2*lo*hi);if(z<hi)return (z-lo/2)/hi;return 1-(lo+hi-z)**2/(2*lo*hi);
 }
+// Clip the rotated square against the actual horizontal water surface.
+// The buoyant force acts at the centroid of its submerged area, not at
+// the centre of the whole cell. Fully wet/dry cells are cheap fast paths.
+function submergedGeometry(c,level=SURFACE){
+  const h=ext(c.a);
+  if(c.y-h>=level)return {area:1,x:c.x,y:c.y};
+  if(c.y+h<=level)return {area:0,x:c.x,y:c.y};
+  const polygon=[V(-.5,-.5),V(.5,-.5),V(.5,.5),V(-.5,.5)].map(p=>rot(p,c.a));
+  const cutoff=level-c.y,wet=[];
+  for(let i=0;i<polygon.length;i++){
+    const a=polygon[i],b=polygon[(i+1)%polygon.length],insideA=a.y>=cutoff,insideB=b.y>=cutoff;
+    if(insideA)wet.push(a);
+    if(insideA!==insideB){
+      const u=(cutoff-a.y)/(b.y-a.y);
+      wet.push(V(a.x+(b.x-a.x)*u,cutoff));
+    }
+  }
+  let twice=0,sx=0,sy=0;
+  for(let i=0;i<wet.length;i++){
+    const a=wet[i],b=wet[(i+1)%wet.length],d=cross(a,b);
+    twice+=d;sx+=(a.x+b.x)*d;sy+=(a.y+b.y)*d;
+  }
+  if(Math.abs(twice)<EPS)return {area:0,x:c.x,y:c.y};
+  return {area:clamp(Math.abs(twice)/2,0,1),x:c.x+sx/(3*twice),y:c.y+sy/(3*twice)};
+}
+function buoyancyOf(b){
+  let displaced=0,moment=0;
+  const cells=worlds(b);
+  for(const c of cells){
+    const wet=submergedGeometry(c);
+    displaced+=wet.area;
+    moment+=(wet.x-b.x)*wet.area;
+  }
+  return {cells,displaced,moment,arm:displaced>EPS?moment/displaced:0};
+}
 // Grid alignment is relative to a real cell, not the centre of mass
 // (which may lie on a column boundary for an asymmetric or bonded shape).
 function columnTarget(b){
@@ -132,9 +165,9 @@ function columnTarget(b){
   return {x,a,error};
 }
 // The natural draft of a cardinal body is where displaced water equals
-// its mass. Choose the nearest horizontal grid row to that draft. Biasing
-// the buoyancy calculation by at most half a cell means the snapped row
-// itself is an equilibrium, rather than fighting gravity every frame.
+// its mass. Choose the first horizontal grid row at or BELOW that draft.
+// Grid assistance may reduce apparent lift by less than one cell, but may
+// never grant extra lift to a structure whose real displacement is too low.
 function rowTarget(b){
   const cell=b.cells[0],angle=b.a+cell.a,turn=Math.round(angle/QUARTER_TURN);
   const key=((turn%4)+4)%4;
@@ -149,26 +182,26 @@ function rowTarget(b){
     if(wet<b.m)lo=mid;else hi=mid;
   }
   const natural=(lo+hi)/2,cy=natural+offsets[0];
-  const y=natural+Math.round(cy-.5)+.5-cy;
+  const y=natural+Math.ceil(cy-.5-1e-5)+.5-cy;
   const target={y,bias:natural-y};b.rowTargets.set(key,target);return target;
 }
 function integrate(b,dt){
   if(b.pinned){b.vx=b.vy=b.w=0;return}
-  let fy=0,t=0,wet=0;
   const angle=b.a+b.cells[0].a;
   const error=Math.round(angle/QUARTER_TURN)*QUARTER_TURN-angle;
-  // Do not interfere with the initial descent, or with a large free tilt.
+  const hydro=buoyancyOf(b);
+  const fraction=hydro.displaced/b.cells.length;
+  b.buoyancyArm=hydro.arm;
+  // A body is one assembly: all cells contribute mass, displacement and
+  // torque about the common centre of mass. No per-piece flotation.
   const rowWeight=b.awaitLanding||b.entering?0:clamp(1-Math.abs(error)/COLUMN_ANGLE,0,1);
-  const bias=rowWeight?rowTarget(b).bias*rowWeight:0;
-  for(const c of worlds(b)){
-    const f=submerged(c.y,c.a);wet+=f;
-    fy-=G*submerged(c.y+bias,c.a);t-=(c.x-b.x)*G*f;
-  }
-  const fraction=wet/b.cells.length;
-  // Prefer cardinal orientations without forbidding rotation from forces.
-  // Use a cell's WORLD angle: merge() resets the body angle while retaining
-  // the cells' orientation, so using b.a alone would target the wrong angle.
-  const alignment=ALIGN_SPRING*error*(.35+.65*fraction);
+  const bias=rowWeight?Math.min(0,rowTarget(b).bias)*rowWeight:0;
+  const effective=bias<0?hydro.cells.reduce((sum,c)=>sum+submerged(c.y+bias,c.a),0):hydro.displaced;
+  const fy=-G*Math.min(hydro.displaced,effective),t=-G*hydro.moment;
+  // A weak preference for right angles, scaled down for large assemblies
+  // and suspended when their buoyancy centre is substantially off-centre.
+  const stability=clamp(1-Math.abs(hydro.arm)/.45,0,1);
+  const alignment=ALIGN_SPRING*error*(.35+.65*fraction)*Math.min(1,1.5/(b.I/b.m))*stability;
   // Smoothly attract near-upright pieces to the nearest column. This is a
   // horizontal guide only; free rotation, vertical buoyancy and gravity stay.
   if(Math.abs(error)<COLUMN_ANGLE&&Math.abs(b.w)<1.2){
@@ -229,7 +262,7 @@ function settleColumns(b){
   const target=columnTarget(b);
   if(Math.abs(target.error)>COLUMN_ANGLE)return;
   const closeX=Math.abs(target.x-b.x)<=COLUMN_SNAP;
-  const closeA=Math.abs(target.error)<=ANGLE_SNAP;
+  const closeA=Math.abs(target.error)<=ANGLE_SNAP&&Math.abs(b.buoyancyArm??0)<.10;
   // Prefer combined exact alignment because correcting only the angle or
   // position can be blocked in a tight gap even when the complete pose fits.
   if(closeX&&closeA&&tryGridPose(b,target.x,target.a)){b.vx=0;b.w=0;return}
@@ -242,7 +275,7 @@ function settleRows(b){
   // Column/angle alignment happens first; only an almost cardinal body is
   // eligible. The row target is recalculated for every new rigid assembly.
   const target=columnTarget(b);
-  if(Math.abs(target.error)>ANGLE_SNAP)return;
+  if(Math.abs(target.error)>ANGLE_SNAP||Math.abs(b.buoyancyArm??0)>=.10)return;
   const y=rowTarget(b).y;
   if(Math.abs(y-b.y)>ROW_SNAP)return;
   if(tryGridPose(b,b.x,b.a,y))b.vy=0;
@@ -390,6 +423,10 @@ function clearRows(){
       const id=rest.keys().next().value,queue=[id],cells=[];
       while(queue.length){const n=queue.pop(),c=rest.get(n);if(!c)continue;rest.delete(n);cells.push(c);queue.push(...(adjacency.get(n)||[]))}
       const center=V(cells.reduce((s,c)=>s+c.x,0)/cells.length,cells.reduce((s,c)=>s+c.y,0)/cells.length);
+      for(const c of cells)for(let d=0;d<4;d++){
+        const goal=add(c,normal(c,d));
+        if(!cells.some(q=>q!==c&&Math.hypot(q.x-goal.x,q.y-goal.y)<.002))c.cement[d]=true;
+      }
       const fragment=makeBody(cells,velocity(body,center),body.w);
       fragment.awaitLanding=body.awaitLanding;fragment.hasDescended=body.hasDescended;
       fragment.wallReady=body.wallReady;fragment.entering=body.entering;
@@ -435,26 +472,20 @@ function tile(g,x,y,s,color,cement,a=0){
   g.restore();
 }
 function drawEditor(){
-  ec.clearRect(0,0,editor.width,editor.height);editorHit=[];
+  ec.clearRect(0,0,editor.width,editor.height);
   if(!piece){ec.fillStyle='#9db8c3';ec.textAlign='center';ec.font='25px system-ui';ec.fillText(over?'Game over':'Settling…',220,160);return}
   const w=1+Math.max(...piece.cells.map(c=>c.x)),h=1+Math.max(...piece.cells.map(c=>c.y)),s=Math.min(78,300/w,250/h);
   const ox=(editor.width-w*s)/2,oy=(editor.height-h*s)/2;
   for(const c of piece.cells){
     const x=ox+(c.x+.5)*s,y=oy+(c.y+.5)*s;
     tile(ec,x,y,s,piece.color,c.cement);
-    for(let i=0;i<4;i++){
-      if(!exposed(c,i))continue;const [dx,dy]=DIR[i],ex=x+dx*s*.5,ey=y+dy*s*.5;
-      if(!c.cement[i]){ec.strokeStyle='#eaf7f895';ec.lineWidth=4;ec.setLineDash([5,5]);ec.beginPath();ec.moveTo(ex-dy*s*.33,ey+dx*s*.33);ec.lineTo(ex+dy*s*.33,ey-dx*s*.33);ec.stroke();ec.setLineDash([])}
-      editorHit.push({c,i,x:ex,y:ey,dx,dy,s});
-    }
   }
-  $('status').textContent=piece.cells.reduce((n,c)=>n+c.cement.filter(Boolean).length,0)+' cemented edges';
+  $('status').textContent='Ready to drop';
 }
 function updateUI(){
   $('pieces').textContent=placed;$('rows').textContent=rows;
   const busy=over||!piece||settling>0;
   document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy);
-  $('all').disabled=$('none').disabled=busy;
   if(over)$('status').textContent='Seabed reached';
   else if(busy)$('status').textContent='Resolving physics…';
 }
@@ -490,21 +521,13 @@ function render(){
   $('clearance').style.color=clearance<2?'#ff9583':'';
 }
 function action(a){if(over||settling>0||!piece)return;if(a==='left')setCol(piece.col-1);else if(a==='right')setCol(piece.col+1);else if(a==='rotate')rotatePiece();else if(a==='drop')drop()}
-editor.addEventListener('pointerdown',e=>{
-  if(over||settling>0||!piece)return;e.preventDefault();
-  const r=editor.getBoundingClientRect(),x=(e.clientX-r.left)*editor.width/r.width,y=(e.clientY-r.top)*editor.height/r.height;
-  let best=null,dist=Infinity;
-  for(const h of editorHit){const dx=x-h.x,dy=y-h.y;const normalDist=Math.abs(dx*h.dx+dy*h.dy),tangent=Math.abs(-dx*h.dy+dy*h.dx);
-    if(normalDist>h.s*.38||tangent>h.s*.48)continue;const d=normalDist+tangent*.12;if(d<dist){best=h;dist=d}}
-  if(best){best.c.cement[best.i]=!best.c.cement[best.i];drawEditor()}
-});
 let dragging=null;
 function pointBoard(e){if(!piece||over||settling>0)return;const r=board.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,w=1+Math.max(...piece.cells.map(c=>c.x));setCol(x-w/2)}
 board.addEventListener('pointerdown',e=>{if(!piece||over||settling>0)return;e.preventDefault();dragging=e.pointerId;board.setPointerCapture(e.pointerId);pointBoard(e)});
 board.addEventListener('pointermove',e=>{if(dragging===e.pointerId)pointBoard(e)});
 for(const type of ['pointerup','pointercancel','lostpointercapture'])board.addEventListener(type,e=>{if(dragging===e.pointerId)dragging=null});
 document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',()=>action(b.dataset.action)));
-$('all').onclick=()=>cementAll(true);$('none').onclick=()=>cementAll(false);$('restart').onclick=$('again').onclick=reset;
+$('restart').onclick=$('again').onclick=reset;
 window.addEventListener('keydown',e=>{if(e.target instanceof HTMLButtonElement&&e.code==='Space')return;const keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'rotate',ArrowDown:'drop',' ':'drop'};if(keys[e.key]){e.preventDefault();if(!e.repeat||e.key==='ArrowLeft'||e.key==='ArrowRight')action(keys[e.key])}});
 function frame(now){
   const elapsed=Math.min(.05,(now-(last||now))/1000);last=now;acc+=elapsed;
