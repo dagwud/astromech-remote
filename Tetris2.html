@@ -33,7 +33,7 @@ const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
 const $=id=>document.getElementById(id);
 const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
-let bodies=[],bonds=[],pins=new Set(),bag=[],piece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,rowTimer=0;
+let bodies=[],bonds=[],bag=[],piece=null,serial=0,placed=0,rows=0,over=false,settling=0,time=0,acc=0,last=0,flash=0,rowTimer=0;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const dot=(a,b)=>a.x*b.x+a.y*b.y;
 const cross=(a,b)=>a.x*b.y-a.y*b.x;
@@ -50,7 +50,7 @@ function ext(a){return (Math.abs(Math.cos(a))+Math.abs(Math.sin(a)))/2}
 function makeBody(cells,v=V(0,0),w=0){
   const x=cells.reduce((s,c)=>s+c.x,0)/cells.length,y=cells.reduce((s,c)=>s+c.y,0)/cells.length;
   const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],color:c.color}));
-  return {x,y,a:0,vx:v.x,vy:v.y,w,cells:local,m:cells.length*DENSITY,I:DENSITY*local.reduce((s,c)=>s+c.x*c.x+c.y*c.y+1/6,0),pinned:local.some(c=>pins.has(c.id))};
+  return {x,y,a:0,vx:v.x,vy:v.y,w,cells:local,m:cells.length*DENSITY,I:DENSITY*local.reduce((s,c)=>s+c.x*c.x+c.y*c.y+1/6,0)};
 }
 function link(a,b){if(a!==b&&!bonds.some(e=>e[0]===a&&e[1]===b||e[0]===b&&e[1]===a))bonds.push([a,b])}
 function nextPiece(){
@@ -82,9 +82,9 @@ function drop(){
   }
   const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>exposed(c,d)),color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
-  const released=makeBody(cells);released.entering=y<0;released.firstFloat=placed===0&&bodies.length===0;released.wallReady=false;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
+  const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
 }
-function reset(){bodies=[];bonds=[];pins=new Set();bag=[];serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
+function reset(){bodies=[];bonds=[];bag=[];serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
 function sat(A,B){
   const aa=axes(A.a),bb=axes(B.a),delta=sub(B,A);let depth=Infinity,n=null;
@@ -101,20 +101,20 @@ function sat(A,B){
   return {depth,n,p:add(mul(n,(an+bn)/2),mul(t,tc))};
 }
 function velocity(b,p){let r=sub(p,b);return V(b.vx-b.w*r.y,b.vy+b.w*r.x)}
-function apply(b,p,j){if(b.pinned)return;b.vx+=j.x/b.m;b.vy+=j.y/b.m;b.w+=cross(sub(p,b),j)/b.I}
+function apply(b,p,j){b.vx+=j.x/b.m;b.vy+=j.y/b.m;b.w+=cross(sub(p,b),j)/b.I}
 function collide(a,b,n,p,depth){
-  let ia=a.pinned?0:1/a.m,ib=!b||b.pinned?0:1/b.m;if(ia+ib===0)return;
+  let ia=1/a.m,ib=b?1/b.m:0;
   let correction=Math.max(0,depth-.001)*.55/(ia+ib);
   a.x-=n.x*correction*ia;a.y-=n.y*correction*ia;if(b){b.x+=n.x*correction*ib;b.y+=n.y*correction*ib}
   const va=velocity(a,p),vb=b?velocity(b,p):V(0,0),relative=sub(va,vb),speed=dot(relative,n);
   if(speed<=0)return;
   const ra=cross(sub(p,a),n),rb=b?cross(sub(p,b),n):0;
-  const denom=ia+ib+(a.pinned?0:ra*ra/a.I)+(!b||b.pinned?0:rb*rb/b.I);
+  const denom=ia+ib+ra*ra/a.I+(b?rb*rb/b.I:0);
   const j=-(1.025)*speed/denom;
   apply(a,p,mul(n,j));if(b)apply(b,p,mul(n,-j));
   const t=V(-n.y,n.x),vt=dot(sub(velocity(a,p),b?velocity(b,p):V(0,0)),t);
   const ta=cross(sub(p,a),t),tb=b?cross(sub(p,b),t):0;
-  const td=ia+ib+(a.pinned?0:ta*ta/a.I)+(!b||b.pinned?0:tb*tb/b.I);
+  const td=ia+ib+ta*ta/a.I+(b?tb*tb/b.I:0);
   const f=clamp(-vt/td,-Math.abs(j)*.45,Math.abs(j)*.45);
   apply(a,p,mul(t,f));if(b)apply(b,p,mul(t,-f));
 }
@@ -190,7 +190,6 @@ function rowTarget(b){
   const target={y,bias:natural-y};b.rowTargets.set(key,target);return target;
 }
 function integrate(b,dt){
-  if(b.pinned){b.vx=b.vy=b.w=0;return}
   const angle=b.a+b.cells[0].a;
   const error=Math.round(angle/QUARTER_TURN)*QUARTER_TURN-angle;
   const hydro=buoyancyOf(b);
@@ -262,7 +261,7 @@ function tryGridPose(b,x,a,y=b.y){
   return true;
 }
 function settleColumns(b){
-  if(b.pinned||Math.abs(b.w)>.75||Math.abs(b.vx)>1.1)return;
+  if(Math.abs(b.w)>.75||Math.abs(b.vx)>1.1)return;
   const target=columnTarget(b);
   if(Math.abs(target.error)>COLUMN_ANGLE)return;
   const closeX=Math.abs(target.x-b.x)<=COLUMN_SNAP;
@@ -275,7 +274,7 @@ function settleColumns(b){
   if(Math.abs(x-b.x)<=COLUMN_SNAP&&tryGridPose(b,x,b.a))b.vx=0;
 }
 function settleRows(b){
-  if(b.pinned||b.awaitLanding||b.entering||Math.abs(b.vy)>ROW_SPEED||Math.abs(b.w)>.45)return;
+  if(b.awaitLanding||b.entering||Math.abs(b.vy)>ROW_SPEED||Math.abs(b.w)>.45)return;
   // Column/angle alignment happens first; only an almost cardinal body is
   // eligible. The row target is recalculated for every new rigid assembly.
   const target=columnTarget(b);
@@ -285,10 +284,9 @@ function settleRows(b){
   if(tryGridPose(b,b.x,b.a,y))b.vy=0;
 }
 // A rigid bond always means complete matching edges and a shared lattice.
-// Move the smaller body first, or the only free body when the other is pinned.
+// Move the smaller body first; all assemblies remain freely floating.
 // If that pose is obstructed, try the other body; otherwise leave them free.
 function tryAlignedWeld(a,b,A,B,i,j){
-  if(a.pinned)return false;
   const old={x:a.x,y:a.y,a:a.a},u=normal(B,j);
   const desiredAngle=wrap(B.a+j*QUARTER_TURN+Math.PI-i*QUARTER_TURN);
   const delta=wrap(desiredAngle-A.a);
@@ -302,52 +300,20 @@ function tryAlignedWeld(a,b,A,B,i,j){
   link(A.id,B.id);return merge(a,b);
 }
 function weld(a,b,A,B,i,j){
-  if(a.pinned&&b.pinned)return false;
-  if(a.pinned||!b.pinned&&a.m>b.m)return tryAlignedWeld(b,a,B,A,j,i)||tryAlignedWeld(a,b,A,B,i,j);
+  if(a.m>b.m)return tryAlignedWeld(b,a,B,A,j,i)||tryAlignedWeld(a,b,A,B,i,j);
   return tryAlignedWeld(a,b,A,B,i,j)||tryAlignedWeld(b,a,B,A,j,i);
 }
 function merge(a,b){
   const cells=[...worlds(a),...worlds(b)],m=a.m+b.m,v=V((a.vx*a.m+b.vx*b.m)/m,(a.vy*a.m+b.vy*b.m)/m);
   const n=makeBody(cells,v,0),r1=sub(a,n),r2=sub(b,n);
   n.w=(a.I*a.w+b.I*b.w+cross(r1,V(a.vx*a.m,a.vy*a.m))+cross(r2,V(b.vx*b.m,b.vy*b.m)))/n.I;
-  if(n.pinned)n.vx=n.vy=n.w=0;
   bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
-}
-function wallEligible(b,c){
-  // The tank has no ceiling. A newly released piece may slide down a side
-  // guide, but cannot bond just because its preview began flush with it.
-  // Wall cement becomes active after reaching the water or another piece.
-  // The first piece must find its natural waterline before any wall
-  // bond can hold it at the deeper overshoot of its initial fall.
-  if(b.firstFloat&&(Math.abs(b.vy)>ROW_SPEED||Math.abs(b.y-rowTarget(b).y)>ROW_SNAP||Math.abs(columnTarget(b).error)>ANGLE_SNAP))return false;
-  return !b.pinned&&!b.awaitLanding&&b.wallReady!==false&&c.y-ext(c.a)>=-EPS&&
-    (!b.entering||worlds(b).every(q=>q.y-ext(q.a)>=-EPS));
-}
-function wallWeld(b,c,side,faceIndex=null){
-  if(!wallEligible(b,c))return false;
-  const n=V(side,0);
-  for(let i=0;i<4;i++){
-    if(faceIndex!==null&&i!==faceIndex)continue;
-    if(!c.cement[i]||dot(normal(c,i),n)<.69)continue;
-    const a=side===1?0:Math.PI,delta=wrap(a-i*QUARTER_TURN-c.a);
-    if(Math.abs(delta)>MAX_BOND_ROTATION)continue;
-    const old={x:b.x,y:b.y,a:b.a};b.a=wrap(b.a+delta);
-    const local=b.cells.find(q=>q.id===c.id);
-    const off=rot(local,b.a);b.x=(side===1?W-.5:.5)-off.x;
-    // Wall-pinned structures also share the horizontal row lattice.
-    const cy=b.y+off.y;b.y+=Math.round(cy-.5)+.5-cy;
-    const face=world(b,local);
-    if(face.y-ext(face.a)<-EPS||!clearPose(b,null)){Object.assign(b,old);continue}
-    pins.add(c.id);b.pinned=true;b.vx=b.vy=b.w=0;return true;
-  }
-  return false;
 }
 function bottom(){return bodies.some(b=>worlds(b).some(c=>c.y+ext(c.a)>=H-.003))}
 function lose(){over=true;settling=0;$('result').textContent=placed+' pieces placed · '+rows+' rows cleared';$('overlay').hidden=false;updateUI()}
 // Contact impulses are completely independent of cement activation.
 function contacts(){
   for(const b of bodies){
-    if(b.pinned)continue;
     for(const c of worlds(b)){
       const e=ext(c.a);
       if(c.x-e<.018)collide(b,null,V(-1,0),V(0,c.y),e-c.x);
@@ -355,12 +321,11 @@ function contacts(){
     }
   }
   for(let i=0;i<bodies.length;i++)for(let j=i+1;j<bodies.length;j++){
-    const a=bodies[i],b=bodies[j];if(a.pinned&&b.pinned)continue;
+    const a=bodies[i],b=bodies[j];
     const aa=worlds(a),bb=worlds(b);
     for(const A of aa)for(const B of bb){
       if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
       const hit=sat(A,B);if(!hit)continue;
-      if(hit.depth>=0){a.wallReady=b.wallReady=true}
       if(hit.depth>0)collide(a,b,hit.n,hit.p,hit.depth);
     }
   }
@@ -375,17 +340,9 @@ function applyCement(){
   // cemented faces may align and join immediately. Both bodies must have
   // finished their initial descent, even if only the older face is cemented.
   const cache=bodies.map(b=>({b,cells:worlds(b)}));
-  for(const {b,cells} of cache){
-    if(b.pinned||b.awaitLanding||b.wallReady===false)continue;
-    for(const c of cells)for(const side of [-1,1]){
-      const gap=side===-1?c.x-ext(c.a):W-c.x-ext(c.a);
-      if(gap>CEMENT_GAP||!wallEligible(b,c))continue;
-      if(wallWeld(b,c,side))return true;
-    }
-  }
   for(let i=0;i<cache.length;i++)for(let j=i+1;j<cache.length;j++){
     const {b:a,cells:aa}=cache[i],{b,cells:bb}=cache[j];
-    if(a.awaitLanding||b.awaitLanding||a.pinned&&b.pinned)continue;
+    if(a.awaitLanding||b.awaitLanding)continue;
     for(const A of aa)for(const B of bb){
       if(!A.cement.some(Boolean)&&!B.cement.some(Boolean))continue;
       if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
@@ -421,7 +378,7 @@ function findRows(){
 function clearRows(){
   const full=findRows();if(!full.length)return false;
   const removed=new Set(full.flat().map(c=>c.id));rows+=full.length;flash=.55;
-  bonds=bonds.filter(e=>!e.some(id=>removed.has(id)));removed.forEach(id=>pins.delete(id));
+  bonds=bonds.filter(e=>!e.some(id=>removed.has(id)));
   const adjacency=new Map();for(const [a,b] of bonds){if(!adjacency.has(a))adjacency.set(a,[]);if(!adjacency.has(b))adjacency.set(b,[]);adjacency.get(a).push(b);adjacency.get(b).push(a)}
   const next=[];
   for(const body of bodies){
@@ -436,7 +393,7 @@ function clearRows(){
       }
       const fragment=makeBody(cells,velocity(body,center),body.w);
       fragment.awaitLanding=body.awaitLanding;fragment.hasDescended=body.hasDescended;
-      fragment.wallReady=body.wallReady;fragment.entering=body.entering;
+      fragment.entering=body.entering;
       next.push(fragment);
     }
   }
@@ -448,7 +405,6 @@ function tick(dt){
     integrate(b,dt);
     if(b.awaitLanding&&b.vy>VERTICAL_STOP)b.hasDescended=true;
     if(b.entering&&worlds(b).every(c=>c.y-ext(c.a)>=-EPS))b.entering=false;
-    if(b.wallReady===false&&b.y>=SURFACE)b.wallReady=true;
   }
   if(bottom()){lose();return}
   // Five impulse passes, then observe the post-collision vertical velocity.
@@ -505,13 +461,12 @@ function render(){
   ctx.fillStyle='#ce9478';ctx.fillRect(0,H*C-5,W*C,5);ctx.strokeStyle='#e0a38b80';ctx.lineWidth=2;for(let x=-10;x<W*C;x+=16){ctx.beginPath();ctx.moveTo(x,H*C);ctx.lineTo(x+6,H*C-6);ctx.stroke()}
   const all=bodies.flatMap(worlds),byId=new Map(all.map(c=>[c.id,c]));
   for(const c of all)tile(ctx,c.x*C,c.y*C,C,c.color,c.cement,c.a);
-  // Cement joints are drawn as a gold seam; permanent wall pins as a square.
+  // Cement joints between pieces are drawn as a gold seam.
   ctx.strokeStyle='#ffe6a3';ctx.lineWidth=3;
   for(const [a,b] of bonds){const p=byId.get(a),q=byId.get(b);if(!p||!q)continue;const d=sub(q,p);if(Math.hypot(d.x,d.y)<.8||Math.hypot(d.x,d.y)>1.2)continue;
     const n=mul(d,1/Math.hypot(d.x,d.y));const cemented=DIR.some((_,i)=>p.cement[i]&&dot(normal(p,i),n)>.9||q.cement[i]&&dot(normal(q,i),n)<-.9);
     if(!cemented)continue;const x=(p.x+q.x)*C/2,y=(p.y+q.y)*C/2;ctx.beginPath();ctx.moveTo(x-n.y*C*.36,y+n.x*C*.36);ctx.lineTo(x+n.y*C*.36,y-n.x*C*.36);ctx.stroke()
   }
-  ctx.fillStyle='#ffdd8e';for(const id of pins){const c=byId.get(id);if(c)ctx.fillRect((c.x<W/2?0:W*C-7),c.y*C-7,7,14)}
   if(!over&&!piece&&settling>0){
     const status=bodies.some(b=>b.awaitLanding)?'Falling…':'Resolving physics…';
     if($('status').textContent!==status)$('status').textContent=status;
