@@ -24,11 +24,10 @@ const W=12,H=18,C=50,DENSITY=.50,G=14,DT=1/120,EPS=1e-7;
 const SURFACE=6+(1-DENSITY);
 const QUARTER_TURN=Math.PI/2;
 const COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,MAX_GRID_ADJUST=.15;
-const ROW_SNAP=.15,ROW_SPEED=.35;
 const VERTICAL_WATER_LINEAR=.32,VERTICAL_WATER_QUADRATIC=.55,SURFACE_DAMPING=1.8;
 // Only a nearly exact pose may finish instantly; larger corrections creep
 // into place at a bounded speed. Welds never reach across a large offset.
-const FINAL_SNAP=.035,ALIGN_STEP=.004,WELD_ALIGN_REACH=.20;
+const FINAL_SNAP=.035,ALIGN_STEP=.004,WELD_ALIGN_REACH=.55;
 // A released piece's cement becomes active at the first end of its descent.
 const CEMENT_GAP=.018,CEMENT_MAX_SPEED=.5,VERTICAL_STOP=.025,TURN_TIME_SCALE=2,MIN_TURN_WAIT=1.0*TURN_TIME_SCALE,MAX_TURN_WAIT=3.0*TURN_TIME_SCALE;
 const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
@@ -245,13 +244,9 @@ function rowTarget(b){
     const wet=offsets.reduce((sum,y)=>sum+clamp(mid+y-SURFACE+.5,0,1),0);
     if(wet<b.m)lo=mid;else hi=mid;
   }
-  const natural=(lo+hi)/2,cy=natural+offsets[0];
-  const y=natural+Math.ceil(cy-.5-1e-5)+.5-cy;
-  // Quantising draft to a lower row can cancel a special piece's lift.
-  // Keep the ordinary grid behaviour, but let weighted assemblies find
-  // their actual hydrostatic equilibrium, including fractional rows.
-  const weighted=b.cells.some(c=>c.kind==='flotation'&&c.liftActive!==false||c.kind==='ballast'&&c.ballastActive!==false);
-  const target=weighted?{y:natural,bias:0,grid:false}:{y,bias:natural-y,grid:true};
+  // All materials now float at their true displacement equilibrium.
+  // The shared lattice is enforced only by actual cemented connections.
+  const target={y:(lo+hi)/2,bias:0,grid:false};
   b.rowTargets.set(key,target);return target;
 }
 function integrate(b,dt){
@@ -265,10 +260,7 @@ function integrate(b,dt){
     b.vy=clamp(b.vy+G*dt,-20,20);b.x+=b.vx*dt;b.y+=b.vy*dt;return;
   }
   const hydro=buoyancyOf(b),fraction=hydro.displaced/b.cells.length;
-  const draft=b.awaitLanding||b.entering?null:rowTarget(b);
-  const bias=draft?Math.min(0,draft.bias):0;
-  const effective=bias<0?hydro.cells.reduce((sum,c)=>sum+submerged(c.y+bias,c.a),0):hydro.displaced;
-  const fy=-G*Math.min(hydro.displaced,effective);
+  const fy=-G*hydro.displaced;
   b.vx+=clamp(COLUMN_SPRING*(columnTarget(b)-b.x)-COLUMN_DAMPING*b.vx,-14,14)*dt;
   b.vy+=(G+fy/b.m)*dt;
   b.vx*=Math.exp(-(.12+2.5*fraction)*dt);
@@ -277,7 +269,7 @@ function integrate(b,dt){
   // Keep low-speed resistance small and add a quadratic component, with
   // extra damping at the waterline so docked structures can settle.
   const surface=hydro.cells.reduce((sum,c)=>{
-    const wet=submerged(c.y+bias,c.a);
+    const wet=submerged(c.y,c.a);
     return sum+Math.min(1,10*Math.min(wet,1-wet));
   },0)/hydro.cells.length;
   const linear=.08+VERTICAL_WATER_LINEAR*fraction+SURFACE_DAMPING*surface;
@@ -336,18 +328,30 @@ function settleColumns(b){
   const x=columnTarget(b);
   if(readyToSnap(x-b.x,b.vx,COLUMN_SNAP)&&tryGridPose(b,x))b.vx=0;
 }
-function settleRows(b){
-  if(b.awaitLanding||b.entering||Math.abs(b.vy)>ROW_SPEED)return;
-  const draft=rowTarget(b);if(!draft||!draft.grid)return;
-  const y=draft.y;
-  if(!readyToSnap(y-b.y,b.vy,ROW_SNAP))return;
-  if(tryGridPose(b,b.x,y))b.vy=0;
-}
 // A rigid bond always means complete matching edges and a shared lattice.
-// Move the smaller body first, gradually if needed. A successful partial
-// alignment also ends this tick's cement pass (contact geometry has changed).
+// Natural drafts can differ by half a cell. Move both bodies gradually,
+// in inverse proportion to mass, or move just one if the other is blocked.
+// Check the full intended pose and the next small step before moving.
+function alignPose(a,b,shift,fraction,share){
+  a.x+=shift.x*fraction*share;a.y+=shift.y*fraction*share;
+  b.x-=shift.x*fraction*(1-share);b.y-=shift.y*fraction*(1-share);
+}
+function alignmentShare(a,b,shift,fraction){
+  const oldA={x:a.x,y:a.y},oldB={x:b.x,y:b.y};
+  for(const share of [b.m/(a.m+b.m),1,0]){
+    alignPose(a,b,shift,fraction,share);
+    const stepClear=clearPose(a,b)&&clearPose(b,a);
+    Object.assign(a,oldA);Object.assign(b,oldB);
+    if(!stepClear)continue;
+    alignPose(a,b,shift,1,share);
+    const endClear=clearPose(a,b)&&clearPose(b,a);
+    Object.assign(a,oldA);Object.assign(b,oldB);
+    if(endClear)return share;
+  }
+  return null;
+}
 function tryAlignedWeld(a,b,A,B,i,j){
-  const old={x:a.x,y:a.y},u=normal(B,j);
+  const u=normal(B,j);
   // Contact faces must already oppose one another. Only a positional
   // correction is permitted; neither constituent may change orientation.
   if(dot(normal(A,i),u)>-1+EPS)return false;
@@ -361,9 +365,20 @@ function tryAlignedWeld(a,b,A,B,i,j){
     if(toward>.025)return false;
   }
   const fraction=distance<=FINAL_SNAP?1:ALIGN_STEP/distance;
-  a.x+=shift.x*fraction;a.y+=shift.y*fraction;
-  if(!clearPose(a,b)){Object.assign(a,old);return false}
-  if(fraction<1)return true;
+  const share=alignmentShare(a,b,shift,fraction);if(share===null)return false;
+  alignPose(a,b,shift,fraction,share);
+  if(fraction<1){
+    // Contact alignment is a gentle temporary constraint. Remove only
+    // relative motion that would pull the edges apart, preserving the
+    // pair's combined momentum and any natural approach towards the bond.
+    const direction=mul(shift,1/distance),relative=dot(sub(velocity(a,A),velocity(b,B)),direction);
+    if(relative<0){
+      const w=b.m/(a.m+b.m),impulse=mul(direction,-relative);
+      a.vx+=impulse.x*w;a.vy+=impulse.y*w;
+      b.vx-=impulse.x*(1-w);b.vy-=impulse.y*(1-w);
+    }
+    return true;
+  }
   // Record each matching cemented face along the aligned seam, not just the first.
   for(const p of worlds(a))for(const q of worlds(b))for(let d=0;d<4;d++){
     const n=normal(p,d),goal=add(p,n);
@@ -445,12 +460,8 @@ function applyCement(){
 function foamWeldPosePossible(a,b,A,B,j){
   const shift=sub(add(B,normal(B,j)),A),distance=Math.hypot(shift.x,shift.y);
   if(distance>WELD_ALIGN_REACH)return false;
-  const old={x:a.x,y:a.y},step=distance<=FINAL_SNAP?1:ALIGN_STEP/distance;
-  a.x=old.x+shift.x*step;a.y=old.y+shift.y*step;
-  const stepClear=clearPose(a,b);
-  a.x=old.x+shift.x;a.y=old.y+shift.y;
-  const endClear=clearPose(a,b);Object.assign(a,old);
-  return stepClear&&endClear;
+  const step=distance<=FINAL_SNAP?1:ALIGN_STEP/distance;
+  return alignmentShare(a,b,shift,step)!==null;
 }
 function hasFoamCementCandidate(b){
   const own=worlds(b);
@@ -614,7 +625,6 @@ function tick(dt){
   for(let p=0;p<5;p++){contacts();if(bottom()){lose();return}}
   for(const b of bodies)settleColumns(b);
   for(const b of bodies)updateLanding(b);
-  for(const b of bodies)settleRows(b);
   applyCement();activateFlotation(dt);checkCargoLoss();if(bottom()){lose();return}
   rowTimer+=dt;if(rowTimer>.10){rowTimer=0;clearRows()}
   if(settling>0){
