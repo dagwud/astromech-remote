@@ -685,11 +685,26 @@ function tile(g,x,y,s,color,a=0,kind='normal',reinforced=false){
   g.fillStyle=color;g.fillRect(-s/2+1.5,-s/2+1.5,s-3,s-3);
   g.fillStyle='#ffffff28';g.fillRect(-s/2+2,-s/2+2,s-4,4);g.fillStyle='#00000030';g.fillRect(-s/2+2,s/2-5,s-4,3);
   if(reinforced){
-    // Inset steel plate and four rivets, distinct from the former cement edges.
-    g.fillStyle='#394b5a';g.fillRect(-s*.33,-s*.33,s*.66,s*.66);
-    g.fillStyle='#cbd6df';g.fillRect(-s*.29,-s*.29,s*.58,s*.58);
-    g.fillStyle='#51616f';for(const px of [-.23,.23])for(const py of [-.23,.23])g.fillRect(px*s-s*.035,py*s-s*.035,s*.07,s*.07);
-    g.fillStyle='#344653';g.font='bold '+(s*.35)+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText('R',0,0);
+    // Brushed steel with embossed diagonal crosshatching, no lettering.
+    const half=s*.40,step=s*.19;
+    g.fillStyle='#394b5a';g.fillRect(-half-1,-half-1,2*half+2,2*half+2);
+    g.save();g.beginPath();g.rect(-half,-half,2*half,2*half);g.clip();
+    const steel=g.createLinearGradient(-half,-half,half,half);
+    steel.addColorStop(0,'#e2eaf0');steel.addColorStop(.42,'#9babb7');steel.addColorStop(1,'#cbd7df');
+    g.fillStyle=steel;g.fillRect(-half,-half,2*half,2*half);
+    for(const direction of [-1,1]){
+      g.lineWidth=Math.max(1,s*.032);g.strokeStyle='#536573';g.beginPath();
+      for(let offset=-2*half;offset<=2*half+step;offset+=step){
+        g.moveTo(-half,offset-direction*half);g.lineTo(half,offset+direction*half);
+      }
+      g.stroke();
+      g.lineWidth=Math.max(.65,s*.014);g.strokeStyle='#e9f0f4b0';g.beginPath();
+      for(let offset=-2*half;offset<=2*half+step;offset+=step){
+        g.moveTo(-half,offset-direction*half+s*.035);g.lineTo(half,offset+direction*half+s*.035);
+      }
+      g.stroke();
+    }
+    g.restore();
   }
   const symbol=MATERIALS[kind]?.symbol;
   if(symbol){g.fillStyle=kind==='ballast'?'#f5f8ff':'#19333a';g.font='bold '+(s*.52)+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(symbol,0,0)}
