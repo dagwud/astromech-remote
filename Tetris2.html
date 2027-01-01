@@ -24,6 +24,7 @@ const W=12,H=18,C=50,DENSITY=.92,G=14,DT=1/120,EPS=1e-7;
 // Other initial shapes round down to the same shallow visible freeboard.
 const SURFACE=6+(1-DENSITY);
 const QUARTER_TURN=Math.PI/2,ALIGN_SPRING=8,MAX_BOND_ROTATION=Math.PI/4+.015;
+const REST_ANGLE_SPRING=34,REST_ANGLE_DAMPING=6,ANGLE_UNLOCK_SPEED=1.05;
 const COLUMN_ANGLE=.12,COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,ANGLE_SNAP=.055,MAX_GRID_ADJUST=.15;
 const ROW_SNAP=.15,ROW_SPEED=.35;
 // A released piece's cement becomes active at the first end of its descent.
@@ -190,6 +191,12 @@ function rowTarget(b){
   const target={y,bias:natural-y};b.rowTargets.set(key,target);return target;
 }
 function integrate(b,dt){
+  // Once cardinal and resting, hold that orientation until a real impact
+  // gives the body enough angular momentum to rotate again.
+  if(b.restAngle!==undefined){
+    if(Math.abs(b.w)>ANGLE_UNLOCK_SPEED)delete b.restAngle;
+    else{b.a=b.restAngle;b.w=0}
+  }
   const angle=b.a+b.cells[0].a;
   const error=Math.round(angle/QUARTER_TURN)*QUARTER_TURN-angle;
   const hydro=buoyancyOf(b);
@@ -201,17 +208,21 @@ function integrate(b,dt){
   const bias=rowWeight?Math.min(0,rowTarget(b).bias)*rowWeight:0;
   const effective=bias<0?hydro.cells.reduce((sum,c)=>sum+submerged(c.y+bias,c.a),0):hydro.displaced;
   const fy=-G*Math.min(hydro.displaced,effective),t=-G*hydro.moment;
-  // A weak preference for right angles, scaled down for large assemblies
-  // and suspended when their buoyancy centre is substantially off-centre.
-  const stability=clamp(1-Math.abs(hydro.arm)/.45,0,1);
-  const alignment=ALIGN_SPRING*error*(.35+.65*fraction)*Math.min(1,1.5/(b.I/b.m))*stability;
+  // During the initial fall retain physical buoyancy torque. Once landed,
+  // a strong cardinal servo dominates permanent off-axis loading: it must
+  // not settle at a diagonal equilibrium. Impacts can still turn it.
+  const falling=b.awaitLanding||b.entering;
+  const physical=t/b.I;
+  const angular=falling
+    ?physical+ALIGN_SPRING*error*(.35+.65*fraction)*Math.min(1,1.5/(b.I/b.m))
+    :clamp(physical,-8*Math.abs(error),8*Math.abs(error))+REST_ANGLE_SPRING*error-REST_ANGLE_DAMPING*b.w;
   // Smoothly attract near-upright pieces to the nearest column. This is a
   // horizontal guide only; free rotation, vertical buoyancy and gravity stay.
   if(Math.abs(error)<COLUMN_ANGLE&&Math.abs(b.w)<1.2){
     const target=columnTarget(b),weight=1-Math.abs(error)/COLUMN_ANGLE;
     b.vx+=clamp(COLUMN_SPRING*(target.x-b.x)-COLUMN_DAMPING*b.vx,-14,14)*weight*dt;
   }
-  b.vy+=(G+fy/b.m)*dt;b.w+=(t/b.I+alignment)*dt;
+  b.vy+=(G+fy/b.m)*dt;if(b.restAngle===undefined)b.w+=angular*dt;
   b.vx*=Math.exp(-(.12+2.5*fraction)*dt);b.vy*=Math.exp(-(.08+2.2*fraction)*dt);b.w*=Math.exp(-(.5+3*fraction)*dt);
   b.vx=clamp(b.vx,-15,15);b.vy=clamp(b.vy,-20,20);b.w=clamp(b.w,-5,5);
   b.x+=b.vx*dt;b.y+=b.vy*dt;b.a=wrap(b.a+b.w*dt);
@@ -265,7 +276,7 @@ function settleColumns(b){
   const target=columnTarget(b);
   if(Math.abs(target.error)>COLUMN_ANGLE)return;
   const closeX=Math.abs(target.x-b.x)<=COLUMN_SNAP;
-  const closeA=Math.abs(target.error)<=ANGLE_SNAP&&Math.abs(b.buoyancyArm??0)<.10;
+  const closeA=Math.abs(target.error)<=ANGLE_SNAP;
   // Prefer combined exact alignment because correcting only the angle or
   // position can be blocked in a tight gap even when the complete pose fits.
   if(closeX&&closeA&&tryGridPose(b,target.x,target.a)){b.vx=0;b.w=0;return}
@@ -273,12 +284,24 @@ function settleColumns(b){
   const cell=world(b,b.cells[0]),x=b.x+Math.round(cell.x-.5)+.5-cell.x;
   if(Math.abs(x-b.x)<=COLUMN_SNAP&&tryGridPose(b,x,b.a))b.vx=0;
 }
+function settleCardinal(b){
+  if(b.awaitLanding||b.entering||Math.abs(b.w)>.75)return;
+  const target=columnTarget(b);
+  if(Math.abs(target.error)>ANGLE_SNAP)return;
+  if(Math.abs(target.error)>EPS){
+    // Small collision-safe pose correction; no rotation through neighbours.
+    const aligned=(Math.abs(target.x-b.x)<=COLUMN_SNAP&&tryGridPose(b,target.x,target.a))
+      ||tryGridPose(b,b.x,target.a);
+    if(!aligned)return;
+  }
+  b.a=wrap(target.a);b.restAngle=b.a;b.w=0;
+}
 function settleRows(b){
   if(b.awaitLanding||b.entering||Math.abs(b.vy)>ROW_SPEED||Math.abs(b.w)>.45)return;
   // Column/angle alignment happens first; only an almost cardinal body is
   // eligible. The row target is recalculated for every new rigid assembly.
   const target=columnTarget(b);
-  if(Math.abs(target.error)>ANGLE_SNAP||Math.abs(b.buoyancyArm??0)>=.10)return;
+  if(Math.abs(target.error)>ANGLE_SNAP)return;
   const y=rowTarget(b).y;
   if(Math.abs(y-b.y)>ROW_SNAP)return;
   if(tryGridPose(b,b.x,b.a,y))b.vy=0;
@@ -414,6 +437,7 @@ function tick(dt){
   for(let p=0;p<5;p++){contacts();if(bottom()){lose();return}}
   for(const b of bodies)settleColumns(b);
   for(const b of bodies)updateLanding(b);
+  for(const b of bodies)settleCardinal(b);
   for(const b of bodies)settleRows(b);
   applyCement();if(bottom()){lose();return}
   rowTimer+=dt;if(rowTimer>.10){rowTimer=0;clearRows()}
