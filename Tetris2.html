@@ -26,6 +26,9 @@ const SURFACE=6+(1-DENSITY);
 const QUARTER_TURN=Math.PI/2;
 const COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,MAX_GRID_ADJUST=.15;
 const ROW_SNAP=.15,ROW_SPEED=.35;
+// Only a nearly exact pose may finish instantly; larger corrections creep
+// into place at a bounded speed. Welds never reach across a large offset.
+const FINAL_SNAP=.035,ALIGN_STEP=.004,WELD_ALIGN_REACH=.20;
 // A released piece's cement becomes active at the first end of its descent.
 const CEMENT_GAP=.018,CEMENT_MAX_SPEED=.5,VERTICAL_STOP=.025,TURN_TIME_SCALE=2,MIN_TURN_WAIT=1.0*TURN_TIME_SCALE;
 const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
@@ -243,7 +246,7 @@ function faceCandidates(A,B,hit){
     const delta=wrap(B.a+j*QUARTER_TURN+Math.PI-i*QUARTER_TURN-A.a);
     if(Math.abs(delta)>EPS)continue;
     const gapA=sub(add(B,v),A),gapB=sub(add(A,u),B);
-    if(Math.min(Math.hypot(gapA.x,gapA.y),Math.hypot(gapB.x,gapB.y))>.85)continue;
+    if(Math.min(Math.hypot(gapA.x,gapA.y),Math.hypot(gapB.x,gapB.y))>WELD_ALIGN_REACH)continue;
     candidates.push({i,j,cost:Math.abs(delta)+.5*Math.min(Math.hypot(gapA.x,gapA.y),Math.hypot(gapB.x,gapB.y))});
   }
   return candidates.sort((a,b)=>a.cost-b.cost);
@@ -266,9 +269,10 @@ function tryGridPose(b,x,y=b.y){
   const old={x:b.x,y:b.y};
   const travel=Math.hypot(x-old.x,y-old.y);
   if(travel<EPS||travel>MAX_GRID_ADJUST)return false;
-  b.x=x;b.y=y;
+  const fraction=travel<=FINAL_SNAP?1:ALIGN_STEP/travel;
+  b.x=old.x+(x-old.x)*fraction;b.y=old.y+(y-old.y)*fraction;
   if(!clearPose(b,null)){Object.assign(b,old);return false}
-  return true;
+  return fraction===1;
 }
 // Let physics carry a piece towards its target; only finish a negligible
 // correction, a nearly stationary body, or one moving away from the target.
@@ -289,17 +293,26 @@ function settleRows(b){
   if(tryGridPose(b,b.x,y))b.vy=0;
 }
 // A rigid bond always means complete matching edges and a shared lattice.
-// Move the smaller body first; all assemblies remain freely floating.
-// If that pose is obstructed, try the other body; otherwise leave them free.
+// Move the smaller body first, gradually if needed. A successful partial
+// alignment also ends this tick's cement pass (contact geometry has changed).
 function tryAlignedWeld(a,b,A,B,i,j){
   const old={x:a.x,y:a.y},u=normal(B,j);
   // Contact faces must already oppose one another. Only a positional
   // correction is permitted; neither constituent may change orientation.
   if(dot(normal(A,i),u)>-1+EPS)return false;
   const goal=add(B,u),shift=sub(goal,A);
-  if(Math.hypot(shift.x,shift.y)>.85)return false;
-  a.x+=shift.x;a.y+=shift.y;
+  const distance=Math.hypot(shift.x,shift.y);
+  if(distance>WELD_ALIGN_REACH)return false;
+  // Let existing relative motion finish the alignment naturally if it is
+  // already bringing the faces together. Do not yank a moving structure.
+  if(distance>.002){
+    const toward=dot(sub(velocity(a,A),velocity(b,B)),shift)/distance;
+    if(toward>.025)return false;
+  }
+  const fraction=distance<=FINAL_SNAP?1:ALIGN_STEP/distance;
+  a.x+=shift.x*fraction;a.y+=shift.y*fraction;
   if(!clearPose(a,b)){Object.assign(a,old);return false}
+  if(fraction<1)return true;
   // Record each matching cemented face along the aligned seam, not just the first.
   for(const p of worlds(a))for(const q of worlds(b))for(let d=0;d<4;d++){
     const n=normal(p,d),goal=add(p,n);
@@ -356,8 +369,8 @@ function applyCement(){
       if(!A.cement.some(Boolean)&&!B.cement.some(Boolean))continue;
       if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
       const hit=sat(A,B);if(!hit||hit.depth< -CEMENT_GAP)continue;
-      // A successful weld changes the contact geometry: restart on the
-      // next physics tick instead of using stale body references.
+      // A weld or an incremental alignment changes contact geometry: restart
+      // on the next physics tick instead of using stale body references.
       for(const f of faceCandidates(A,B,hit))if(weld(a,b,A,B,f.i,f.j))return true;
     }
   }
