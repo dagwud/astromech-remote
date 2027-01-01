@@ -15,7 +15,7 @@
 <section class="tankWrap"><div class="tank"><canvas id="board" width="600" height="900" aria-label="Floating construction tank. Tap or drag to position your next piece." tabindex="0"></canvas><div id="overlay" class="overlay" hidden><div><h2>Seabed reached</h2><p id="result"></p><button id="again" class="primary">Play again</button></div></div></div>
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
 <aside><div class="metrics"><div class="metric"><small>Pieces</small><strong id="pieces">0</strong></div><div class="metric"><small>Rows</small><strong id="rows">0</strong></div><div class="metric"><small>Score</small><strong id="score">0</strong></div><div class="metric"><small>Clearance</small><strong id="clearance">11.9</strong></div></div>
-<section class="panel nextPanel"><h2>Next piece</h2><canvas id="editor" width="440" height="320" aria-label="Next cemented piece"></canvas><div id="status" class="status" role="status">Ready to drop</div></section></aside></div></main>
+<section class="panel nextPanel"><h2 id="nextTitle">Next piece</h2><canvas id="editor" width="440" height="320" aria-label="Next piece"></canvas><div id="status" class="status" role="status">Ready to drop</div></section></aside></div></main>
 <script>
 "use strict";
 const W=12,H=18,C=50,DENSITY=.92,G=14,DT=1/120,EPS=1e-7;
@@ -31,6 +31,16 @@ const CEMENT_GAP=.018,CEMENT_MAX_SPEED=.5,VERTICAL_STOP=.025,TURN_TIME_SCALE=2,M
 const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
 const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f9c'];
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
+const MATERIALS={
+  normal:{label:'Standard',density:DENSITY,symbol:''},
+  ballast:{label:'Ballast',density:1.04,color:'#4a5668',symbol:'−',hint:'Heavy · lowers structure'},
+  flotation:{label:'Flotation',density:.35,color:'#e5f6ff',symbol:'+',hint:'Light · lifts structure'},
+  solvent:{label:'Solvent',density:DENSITY,color:'#b4f052',symbol:'S',hint:'Dissolves joints on contact'}
+};
+const material=c=>MATERIALS[c.kind]||MATERIALS.normal;
+const bondKey=(a,b)=>a<b?a+':'+b:b+':'+a;
+const cellMass=c=>material(c).density;
+let weldLinks=new Set(),specialBag=[],untilSpecial=10+Math.floor(Math.random()*6);
 const $=id=>document.getElementById(id);
 const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
 let bodies=[],bonds=[],bag=[],piece=null,queuedPiece=null,serial=0,placed=0,rows=0,score=0,chain=0,bestChain=0,over=false,settling=0,time=0,acc=0,last=0,rowTimer=0;
@@ -50,15 +60,28 @@ function world(b,c){return {...c,...add(pos(b),rot(c,b.a)),a:c.a+b.a,body:b}}
 function worlds(b){return b.cells.map(c=>world(b,c))}
 function ext(a){return (Math.abs(Math.cos(a))+Math.abs(Math.sin(a)))/2}
 function makeBody(cells,v=V(0,0)){
-  const x=cells.reduce((s,c)=>s+c.x,0)/cells.length,y=cells.reduce((s,c)=>s+c.y,0)/cells.length;
-  const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],color:c.color}));
-  return {x,y,a:0,vx:v.x,vy:v.y,w:0,cells:local,m:cells.length*DENSITY,I:DENSITY*local.reduce((s,c)=>s+c.x*c.x+c.y*c.y+1/6,0)};
+  const m=cells.reduce((sum,c)=>sum+cellMass(c),0);
+  const x=cells.reduce((s,c)=>s+c.x*cellMass(c),0)/m,y=cells.reduce((s,c)=>s+c.y*cellMass(c),0)/m;
+  const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],stripped:[...(c.stripped||[false,false,false,false])],kind:c.kind||'normal',color:c.color}));
+  return {x,y,a:0,vx:v.x,vy:v.y,w:0,cells:local,m,I:local.reduce((s,c)=>s+cellMass(c)*(c.x*c.x+c.y*c.y+1/6),0)};
 }
-function link(a,b){if(a!==b&&!bonds.some(e=>e[0]===a&&e[1]===b||e[0]===b&&e[1]===a))bonds.push([a,b])}
+function link(a,b,welded=false){
+  if(a!==b&&!bonds.some(e=>e[0]===a&&e[1]===b||e[0]===b&&e[1]===a)){bonds.push([a,b]);if(welded)weldLinks.add(bondKey(a,b))}
+}
+function nextMaterial(){
+  if(--untilSpecial>0)return 'normal';
+  untilSpecial=10+Math.floor(Math.random()*6);
+  if(!specialBag.length){
+    specialBag=['ballast','flotation','solvent'];
+    for(let i=specialBag.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[specialBag[i],specialBag[j]]=[specialBag[j],specialBag[i]]}
+  }
+  return specialBag.pop();
+}
 function drawPiece(){
   if(!bag.length){bag=SHAPES.map((_,i)=>i);for(let i=bag.length-1;i>0;i--){let j=Math.random()*(i+1)|0;[bag[i],bag[j]]=[bag[j],bag[i]]}}
   let i=bag.pop(),cells=SHAPES[i].map(([x,y])=>({x,y,cement:DIR.map(([dx,dy])=>!SHAPES[i].some(([a,b])=>a===x+dx&&b===y+dy))}));
-  return {cells,color:COLORS[i],col:Math.floor((W-Math.max(...cells.map(c=>c.x))-1)/2)};
+  const kind=nextMaterial();if(kind==='solvent')for(const c of cells)c.cement.fill(false);
+  return {cells,kind,color:MATERIALS[kind].color||COLORS[i],col:Math.floor((W-Math.max(...cells.map(c=>c.x))-1)/2)};
 }
 function nextPiece(){
   piece=queuedPiece||drawPiece();
@@ -88,11 +111,11 @@ function drop(){
       y=Math.min(y,c.y-e-q.y-1-.04);
     }
   }
-  const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>exposed(c,d)),color:piece.color}));
-  for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
+  const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>piece.kind!=='solvent'&&exposed(c,d)),kind:piece.kind,color:piece.color}));
+  for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)-1)<EPS)link(cells[i].id,cells[j].id);
   const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=MIN_TURN_WAIT;updateUI();drawEditor();
 }
-function reset(){bodies=[];bonds=[];bag=[];piece=null;queuedPiece=null;serial=placed=rows=score=chain=bestChain=0;dissolves=[];clearBanner=null;over=false;settling=time=acc=rowTimer=0;$('overlay').hidden=true;nextPiece()}
+function reset(){bodies=[];bonds=[];weldLinks.clear();specialBag=[];untilSpecial=10+Math.floor(Math.random()*6);bag=[];piece=null;queuedPiece=null;serial=placed=rows=score=chain=bestChain=0;dissolves=[];clearBanner=null;over=false;settling=time=acc=rowTimer=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
 function sat(A,B){
   const aa=axes(A.a),bb=axes(B.a),delta=sub(B,A);let depth=Infinity,n=null;
@@ -175,6 +198,8 @@ function columnTarget(b){
 // Grid assistance may reduce apparent lift by less than one cell, but may
 // never grant extra lift to a structure whose real displacement is too low.
 function rowTarget(b){
+  // A negatively or neutrally buoyant assembly has no unique floating draft.
+  if(b.m>=b.cells.length-EPS)return null;
   const cell=b.cells[0],angle=b.a+cell.a,turn=Math.round(angle/QUARTER_TURN);
   const key=((turn%4)+4)%4;
   b.rowTargets??=new Map();
@@ -196,7 +221,8 @@ function integrate(b,dt){
   // act on the whole structure but never change its dropped orientation.
   b.w=0;
   const hydro=buoyancyOf(b),fraction=hydro.displaced/b.cells.length;
-  const bias=b.awaitLanding||b.entering?0:Math.min(0,rowTarget(b).bias);
+  const draft=b.awaitLanding||b.entering?null:rowTarget(b);
+  const bias=draft?Math.min(0,draft.bias):0;
   const effective=bias<0?hydro.cells.reduce((sum,c)=>sum+submerged(c.y+bias,c.a),0):hydro.displaced;
   const fy=-G*Math.min(hydro.displaced,effective);
   b.vx+=clamp(COLUMN_SPRING*(columnTarget(b)-b.x)-COLUMN_DAMPING*b.vx,-14,14)*dt;
@@ -211,7 +237,7 @@ function faceCandidates(A,B,hit){
   if(hit.depth< -CEMENT_GAP)return [];
   const candidates=[];
   for(let i=0;i<4;i++)for(let j=0;j<4;j++){
-    if(!A.cement[i]&&!B.cement[j])continue;
+    if(A.kind==='solvent'||B.kind==='solvent'||A.stripped?.[i]||B.stripped?.[j]||!A.cement[i]&&!B.cement[j])continue;
     const u=normal(A,i),v=normal(B,j);
     if(dot(u,hit.n)<.69||dot(v,hit.n)>-.69)continue;
     const delta=wrap(B.a+j*QUARTER_TURN+Math.PI-i*QUARTER_TURN-A.a);
@@ -257,7 +283,8 @@ function settleColumns(b){
 }
 function settleRows(b){
   if(b.awaitLanding||b.entering||Math.abs(b.vy)>ROW_SPEED)return;
-  const y=rowTarget(b).y;
+  const draft=rowTarget(b);if(!draft)return;
+  const y=draft.y;
   if(!readyToSnap(y-b.y,b.vy,ROW_SNAP))return;
   if(tryGridPose(b,b.x,y))b.vy=0;
 }
@@ -273,7 +300,14 @@ function tryAlignedWeld(a,b,A,B,i,j){
   if(Math.hypot(shift.x,shift.y)>.85)return false;
   a.x+=shift.x;a.y+=shift.y;
   if(!clearPose(a,b)){Object.assign(a,old);return false}
-  link(A.id,B.id);return merge(a,b);
+  // Record each matching cemented face along the aligned seam, not just the first.
+  for(const p of worlds(a))for(const q of worlds(b))for(let d=0;d<4;d++){
+    const n=normal(p,d),goal=add(p,n);
+    if(Math.hypot(goal.x-q.x,goal.y-q.y)>.002)continue;
+    const e=DIR.findIndex((_,k)=>dot(normal(q,k),n)<-.999);
+    if(e>=0&&!p.stripped?.[d]&&!q.stripped?.[e]&&(p.cement[d]||q.cement[e]))link(p.id,q.id,true);
+  }
+  link(A.id,B.id,true);return merge(a,b);
 }
 function weld(a,b,A,B,i,j){
   if(a.m>b.m)return tryAlignedWeld(b,a,B,A,j,i)||tryAlignedWeld(a,b,A,B,i,j);
@@ -334,6 +368,7 @@ function applyCement(){
 function findRows(){
   const cols=Array.from({length:W},()=>[]);
   for(const b of bodies)for(const c of worlds(b)){
+    if(c.kind==='solvent')continue;
     const x=Math.floor(c.x),angle=Math.abs(wrap(c.a-Math.round(c.a/(Math.PI/2))*Math.PI/2));
     if(x>=0&&x<W&&Math.abs(c.x-x-.5)<.14&&angle<.10)cols[x].push(c);
   }
@@ -359,7 +394,10 @@ function clearRows(){
   const points=100*full.length*chain;score+=points;
   for(const row of full)dissolves.push({age:0,cells:row.map(({x,y,color,id})=>({x,y,color,id}))});
   clearBanner={age:0,points,chain,count:full.length};
-  bonds=bonds.filter(e=>!e.some(id=>removed.has(id)));
+  rebuildFragments(removed);updateUI();return true;
+}
+function rebuildFragments(removed){
+  bonds=bonds.filter(([a,b])=>{if(removed.has(a)||removed.has(b)){weldLinks.delete(bondKey(a,b));return false}return true});
   const adjacency=new Map();for(const [a,b] of bonds){if(!adjacency.has(a))adjacency.set(a,[]);if(!adjacency.has(b))adjacency.set(b,[]);adjacency.get(a).push(b);adjacency.get(b).push(a)}
   const next=[];
   for(const body of bodies){
@@ -370,7 +408,7 @@ function clearRows(){
       const center=V(cells.reduce((s,c)=>s+c.x,0)/cells.length,cells.reduce((s,c)=>s+c.y,0)/cells.length);
       for(const c of cells)for(let d=0;d<4;d++){
         const goal=add(c,normal(c,d));
-        if(!cells.some(q=>q!==c&&Math.hypot(q.x-goal.x,q.y-goal.y)<.002))c.cement[d]=true;
+        if(c.kind!=='solvent'&&!c.stripped?.[d]&&!cells.some(q=>q!==c&&Math.hypot(q.x-goal.x,q.y-goal.y)<.002))c.cement[d]=true;
       }
       const fragment=makeBody(cells,velocity(body,center));
       fragment.awaitLanding=body.awaitLanding;fragment.hasDescended=body.hasDescended;
@@ -378,7 +416,37 @@ function clearRows(){
       next.push(fragment);
     }
   }
-  bodies=next;updateUI();return true;
+  bodies=next;
+}
+function applySolvent(){
+  // A solvent piece is consumed on its first contact with a solid piece;
+  // only external cement joints incident to the touched cells are removed.
+  const cache=bodies.map(b=>({b,cells:worlds(b)}));
+  for(const {b,cells} of cache){
+    if(!cells.every(c=>c.kind==='solvent'))continue;
+    const touched=new Set();
+    for(const o of cache){if(o.b===b)continue;
+      for(const A of cells)for(const B of o.cells){
+        if(B.kind==='solvent'||Math.abs(A.x-B.x)>1.05||Math.abs(A.y-B.y)>1.05)continue;
+        const hit=sat(A,B);if(hit&&hit.depth>=-.015)touched.add(B.id);
+      }
+    }
+    if(!touched.size)continue;
+    const byId=new Map(cache.flatMap(o=>o.cells).map(c=>[c.id,c]));
+    bonds=bonds.filter(([a,d])=>{
+      const key=bondKey(a,d);if(!weldLinks.has(key)||!touched.has(a)&&!touched.has(d))return true;
+      weldLinks.delete(key);
+      const p=byId.get(a),q=byId.get(d);
+      if(p&&q)for(const [u,v] of [[p,q],[q,p]]){
+        const delta=sub(v,u),dir=DIR.findIndex((_,i)=>dot(normal(u,i),delta)>.9);
+        if(dir>=0){u.cement[dir]=false;u.stripped[dir]=true}
+      }
+      return false;
+    });
+    dissolves.push({age:0,cells:cells.map(({x,y,color,id})=>({x,y,color,id})),solvent:true});
+    rebuildFragments(new Set(cells.map(c=>c.id)));return true;
+  }
+  return false;
 }
 function tick(dt){
   if(over)return;time+=dt;
@@ -392,7 +460,7 @@ function tick(dt){
   // Correct tiny grid errors before and after collision resolution so a
   // piece can enter a matching gap instead of resting on its edge.
   for(const b of bodies)settleColumns(b);
-  for(let p=0;p<5;p++){contacts();if(bottom()){lose();return}}
+  for(let p=0;p<5;p++){applySolvent();contacts();if(bottom()){lose();return}}
   for(const b of bodies)settleColumns(b);
   for(const b of bodies)updateLanding(b);
   for(const b of bodies)settleRows(b);
@@ -407,12 +475,14 @@ function tick(dt){
     }
   }
 }
-function tile(g,x,y,s,color,cement,a=0){
+function tile(g,x,y,s,color,cement,a=0,kind='normal'){
   g.save();g.translate(x,y);g.rotate(a);
   g.fillStyle=color;g.fillRect(-s/2+1.5,-s/2+1.5,s-3,s-3);
   g.fillStyle='#ffffff28';g.fillRect(-s/2+2,-s/2+2,s-4,4);g.fillStyle='#00000030';g.fillRect(-s/2+2,s/2-5,s-4,3);
   g.strokeStyle='#ffca70';g.lineWidth=Math.max(3,s*.085);g.lineCap='round';
   cement.forEach((on,i)=>{if(!on)return;const [dx,dy]=DIR[i];g.beginPath();g.moveTo(dx*s*.46-dy*s*.38,dy*s*.46+dx*s*.38);g.lineTo(dx*s*.46+dy*s*.38,dy*s*.46-dx*s*.38);g.stroke()});
+  const symbol=MATERIALS[kind]?.symbol;
+  if(symbol){g.fillStyle=kind==='ballast'?'#f5f8ff':'#19333a';g.font='bold '+(s*.52)+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(symbol,0,0)}
   g.restore();
 }
 function drawEditor(){
@@ -420,11 +490,12 @@ function drawEditor(){
   // Always preview the queued shape, including while the current one falls.
   const next=queuedPiece;
   if(!next)return;
+  $('nextTitle').textContent=next.kind==='normal'?'Next piece':'Next: '+material(next).label;
   const w=1+Math.max(...next.cells.map(c=>c.x)),h=1+Math.max(...next.cells.map(c=>c.y)),s=Math.min(78,300/w,250/h);
   const ox=(editor.width-w*s)/2,oy=(editor.height-h*s)/2;
   for(const c of next.cells){
     const x=ox+(c.x+.5)*s,y=oy+(c.y+.5)*s;
-    tile(ec,x,y,s,next.color,c.cement);
+    tile(ec,x,y,s,next.color,c.cement,0,next.kind);
   }
 }
 function updateUI(){
@@ -433,7 +504,7 @@ function updateUI(){
   document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy);
   if(over)$('status').textContent='Seabed reached';
   else if(busy)$('status').textContent='Resolving physics…';
-  else $('status').textContent='Ready to drop';
+  else $('status').textContent=piece.kind==='normal'?'Ready to drop':material(piece).label+' · '+material(piece).hint;
 }
 function advanceEffects(dt){
   for(const effect of dissolves)effect.age+=dt;
@@ -447,7 +518,7 @@ function drawDissolves(){
     ctx.save();
     const y=row.reduce((sum,c)=>sum+c.y,0)/row.length*C;
     ctx.globalAlpha=(1-t)**2*.8;ctx.fillStyle='#d5fff5';
-    ctx.fillRect(0,y-2*(1-t),W*C,4*(1-t));
+    if(!effect.solvent)ctx.fillRect(0,y-2*(1-t),W*C,4*(1-t));
     for(const c of row){
       const x=c.x*C,cy=c.y*C;
       // The solid block crumbles into a small shower of drifting fragments.
@@ -489,11 +560,11 @@ function render(){
   ctx.strokeStyle='#8ce8ef';ctx.lineWidth=2;ctx.beginPath();for(let x=0;x<=W*C;x+=4){const y=SURFACE*C+2.1*Math.sin(x*.032+time*2.2);x?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();
   ctx.fillStyle='#ce9478';ctx.fillRect(0,H*C-5,W*C,5);ctx.strokeStyle='#e0a38b80';ctx.lineWidth=2;for(let x=-10;x<W*C;x+=16){ctx.beginPath();ctx.moveTo(x,H*C);ctx.lineTo(x+6,H*C-6);ctx.stroke()}
   const all=bodies.flatMap(worlds),byId=new Map(all.map(c=>[c.id,c]));
-  for(const c of all)tile(ctx,c.x*C,c.y*C,C,c.color,c.cement,c.a);
+  for(const c of all)tile(ctx,c.x*C,c.y*C,C,c.color,c.cement,c.a,c.kind);
   // Cement joints between pieces are drawn as a gold seam.
   ctx.strokeStyle='#ffe6a3';ctx.lineWidth=3;
   for(const [a,b] of bonds){const p=byId.get(a),q=byId.get(b);if(!p||!q)continue;const d=sub(q,p);if(Math.hypot(d.x,d.y)<.8||Math.hypot(d.x,d.y)>1.2)continue;
-    const n=mul(d,1/Math.hypot(d.x,d.y));const cemented=DIR.some((_,i)=>p.cement[i]&&dot(normal(p,i),n)>.9||q.cement[i]&&dot(normal(q,i),n)<-.9);
+    const n=mul(d,1/Math.hypot(d.x,d.y));const cemented=weldLinks.has(bondKey(a,b));
     if(!cemented)continue;const x=(p.x+q.x)*C/2,y=(p.y+q.y)*C/2;ctx.beginPath();ctx.moveTo(x-n.y*C*.36,y+n.x*C*.36);ctx.lineTo(x+n.y*C*.36,y-n.x*C*.36);ctx.stroke()
   }
   drawDissolves();
@@ -504,7 +575,7 @@ function render(){
   if(piece&&!over){
     const height=Math.max(...piece.cells.map(c=>c.y))+1;
     ctx.fillStyle='#9ee9e51c';ctx.fillRect(piece.col*C,0,(Math.max(...piece.cells.map(c=>c.x))+1)*C,H*C);
-    ctx.save();ctx.globalAlpha=.79;for(const c of piece.cells)tile(ctx,(piece.col+c.x+.5)*C,(c.y+.5)*C,C,piece.color,c.cement);ctx.restore();
+    ctx.save();ctx.globalAlpha=.79;for(const c of piece.cells)tile(ctx,(piece.col+c.x+.5)*C,(c.y+.5)*C,C,piece.color,c.cement,0,piece.kind);ctx.restore();
     ctx.strokeStyle='#d5f7f7a0';ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(piece.col*C,height*C+4);ctx.lineTo((piece.col+Math.max(...piece.cells.map(c=>c.x))+1)*C,height*C+4);ctx.stroke();ctx.setLineDash([]);
   }
   drawClearBanner();
