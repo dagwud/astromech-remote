@@ -27,7 +27,7 @@ const QUARTER_TURN=Math.PI/2;
 const COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,MAX_GRID_ADJUST=.15;
 const ROW_SNAP=.15,ROW_SPEED=.35;
 // A released piece's cement becomes active at the first end of its descent.
-const CEMENT_GAP=.018,VERTICAL_STOP=.025,TURN_TIME_SCALE=2,MIN_TURN_WAIT=1.0*TURN_TIME_SCALE;
+const CEMENT_GAP=.018,CEMENT_MAX_SPEED=.5,VERTICAL_STOP=.025,TURN_TIME_SCALE=2,MIN_TURN_WAIT=1.0*TURN_TIME_SCALE;
 const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
 const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f9c'];
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
@@ -307,13 +307,13 @@ function updateLanding(b){
   if(b.awaitLanding&&b.hasDescended&&b.vy<=VERTICAL_STOP)b.awaitLanding=false;
 }
 function applyCement(){
-  // No contact timer: once the initial descent ends, touching eligible
-  // cemented faces may align and join immediately. Both bodies must have
-  // finished their initial descent, even if only the older face is cemented.
+  // Both assemblies must have finished their first descent AND be moving
+  // slowly in world space. Co-moving fast bodies must not weld either.
   const cache=bodies.map(b=>({b,cells:worlds(b)}));
   for(let i=0;i<cache.length;i++)for(let j=i+1;j<cache.length;j++){
     const {b:a,cells:aa}=cache[i],{b,cells:bb}=cache[j];
     if(a.awaitLanding||b.awaitLanding)continue;
+    if(Math.hypot(a.vx,a.vy)>CEMENT_MAX_SPEED||Math.hypot(b.vx,b.vy)>CEMENT_MAX_SPEED)continue;
     for(const A of aa)for(const B of bb){
       if(!A.cement.some(Boolean)&&!B.cement.some(Boolean))continue;
       if(Math.abs(A.x-B.x)>1.45||Math.abs(A.y-B.y)>1.45)continue;
