@@ -37,13 +37,13 @@ const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
 const MATERIALS={
   normal:{label:'Standard',density:DENSITY,symbol:''},
-  ballast:{label:'Ballast',density:1.04,color:'#4a5668',symbol:'−',hint:'Heavy · lowers structure'},
+  ballast:{label:'Ballast',density:1.04,color:'#4a5668',symbol:'−',hint:'Adds weight after cementing'},
   flotation:{label:'Flotation',density:.12,color:'#e5f6ff',symbol:'↑',hint:'Lifts after settling'},
   solvent:{label:'Solvent',density:DENSITY,color:'#b4f052',symbol:'S',hint:'Dissolves joints on contact'}
 };
 const material=c=>MATERIALS[c.kind]||MATERIALS.normal;
 const bondKey=(a,b)=>a<b?a+':'+b:b+':'+a;
-const cellMass=c=>c.kind==='flotation'&&c.liftActive===false?DENSITY:material(c).density;
+const cellMass=c=>(c.kind==='flotation'&&c.liftActive===false||c.kind==='ballast'&&c.ballastActive===false)?DENSITY:material(c).density;
 const pendingFlotation=b=>b.cells.some(c=>c.kind==='flotation'&&c.liftActive===false);
 const FOAM_REST_SPEED=.12,FOAM_REST_TIME=.22;
 let weldLinks=new Set(),specialBag=[],untilSpecial=10+Math.floor(Math.random()*6);
@@ -68,7 +68,7 @@ function ext(a){return (Math.abs(Math.cos(a))+Math.abs(Math.sin(a)))/2}
 function makeBody(cells,v=V(0,0)){
   const m=cells.reduce((sum,c)=>sum+cellMass(c),0);
   const x=cells.reduce((s,c)=>s+c.x*cellMass(c),0)/m,y=cells.reduce((s,c)=>s+c.y*cellMass(c),0)/m;
-  const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],stripped:[...(c.stripped||[false,false,false,false])],kind:c.kind||'normal',liftActive:c.kind==='flotation'?c.liftActive!==false:undefined,color:c.color}));
+  const local=cells.map(c=>({id:c.id,x:c.x-x,y:c.y-y,a:wrap(c.a),cement:[...c.cement],stripped:[...(c.stripped||[false,false,false,false])],kind:c.kind||'normal',liftActive:c.kind==='flotation'?c.liftActive!==false:undefined,ballastActive:c.kind==='ballast'?c.ballastActive!==false:undefined,color:c.color}));
   return {x,y,a:0,vx:v.x,vy:v.y,w:0,cells:local,m,I:local.reduce((s,c)=>s+cellMass(c)*(c.x*c.x+c.y*c.y+1/6),0)};
 }
 function link(a,b,welded=false){
@@ -117,7 +117,7 @@ function drop(){
       y=Math.min(y,c.y-e-q.y-1-.04);
     }
   }
-  const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>piece.kind!=='solvent'&&exposed(c,d)),kind:piece.kind,liftActive:piece.kind==='flotation'?false:undefined,color:piece.color}));
+  const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>piece.kind!=='solvent'&&exposed(c,d)),kind:piece.kind,liftActive:piece.kind==='flotation'?false:undefined,ballastActive:piece.kind==='ballast'?false:undefined,color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)-1)<EPS)link(cells[i].id,cells[j].id);
   const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;released.dropTurn=placed+1;bodies.push(released);placed++;piece=null;settling=MIN_TURN_WAIT;turnDeadline=time+MAX_TURN_WAIT;updateUI();drawEditor();
 }
@@ -223,7 +223,7 @@ function rowTarget(b){
   // Quantising draft to a lower row can cancel a special piece's lift.
   // Keep the ordinary grid behaviour, but let weighted assemblies find
   // their actual hydrostatic equilibrium, including fractional rows.
-  const weighted=b.cells.some(c=>c.kind==='flotation'&&c.liftActive!==false||c.kind==='ballast');
+  const weighted=b.cells.some(c=>c.kind==='flotation'&&c.liftActive!==false||c.kind==='ballast'&&c.ballastActive!==false);
   const target=weighted?{y:natural,bias:0,grid:false}:{y,bias:natural-y,grid:true};
   b.rowTargets.set(key,target);return target;
 }
@@ -345,7 +345,10 @@ function weld(a,b,A,B,i,j){
   return tryAlignedWeld(a,b,A,B,i,j)||tryAlignedWeld(b,a,B,A,j,i);
 }
 function merge(a,b){
-  const cells=[...worlds(a),...worlds(b)],m=a.m+b.m,v=V((a.vx*a.m+b.vx*b.m)/m,(a.vy*a.m+b.vy*b.m)/m);
+  // A ballast block only becomes heavy when it actually welds to another
+  // body. Until then a missed placement floats like a standard piece.
+  // This uses the incoming masses for momentum and preserves every position.
+  const cells=[...worlds(a),...worlds(b)].map(c=>c.kind==='ballast'?{...c,ballastActive:true}:c),m=a.m+b.m,v=V((a.vx*a.m+b.vx*b.m)/m,(a.vy*a.m+b.vy*b.m)/m);
   const n=makeBody(cells,v);
   n.dropTurn=Math.max(a.dropTurn||0,b.dropTurn||0);
   bodies=bodies.filter(o=>o!==a&&o!==b);bodies.push(n);return true;
