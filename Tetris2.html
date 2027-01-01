@@ -27,7 +27,7 @@ const QUARTER_TURN=Math.PI/2;
 const COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,MAX_GRID_ADJUST=.15;
 const ROW_SNAP=.15,ROW_SPEED=.35;
 // A released piece's cement becomes active at the first end of its descent.
-const CEMENT_GAP=.018,VERTICAL_STOP=.025;
+const CEMENT_GAP=.018,VERTICAL_STOP=.025,TURN_TIME_SCALE=2,MIN_TURN_WAIT=1.0*TURN_TIME_SCALE;
 const SHAPES=[[[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[0,1],[1,1]],[[0,0],[1,0],[2,0],[1,1]],[[0,0],[0,1],[0,2],[1,2]],[[1,0],[1,1],[1,2],[0,2]],[[1,0],[2,0],[0,1],[1,1]],[[0,0],[1,0],[1,1],[2,1]]];
 const COLORS=['#ad9de8','#edcb75','#73d7c9','#e9a46b','#7eaede','#8fc995','#e58f9c'];
 const DIR=[[1,0],[0,1],[-1,0],[0,-1]];
@@ -86,7 +86,7 @@ function drop(){
   }
   const cells=piece.cells.map(c=>({id:++serial,x:piece.col+c.x+.5,y:y+c.y+.5,a:0,cement:DIR.map((_,d)=>exposed(c,d)),color:piece.color}));
   for(let i=0;i<cells.length;i++)for(let j=i+1;j<cells.length;j++)if(Math.abs(cells[i].x-cells[j].x)+Math.abs(cells[i].y-cells[j].y)===1)link(cells[i].id,cells[j].id);
-  const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=3.0;updateUI();drawEditor();
+  const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;bodies.push(released);placed++;piece=null;settling=MIN_TURN_WAIT;updateUI();drawEditor();
 }
 function reset(){bodies=[];bonds=[];bag=[];piece=null;queuedPiece=null;serial=placed=rows=0;over=false;settling=time=acc=flash=rowTimer=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
@@ -465,7 +465,7 @@ document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click'
 $('restart').onclick=$('again').onclick=reset;
 window.addEventListener('keydown',e=>{if(e.target instanceof HTMLButtonElement&&e.code==='Space')return;const keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'rotate',ArrowDown:'drop',' ':'drop'};if(keys[e.key]){e.preventDefault();if(!e.repeat||e.key==='ArrowLeft'||e.key==='ArrowRight')action(keys[e.key])}});
 function frame(now){
-  const elapsed=Math.min(.05,(now-(last||now))/1000);last=now;acc+=elapsed;
+  const elapsed=Math.min(.05,(now-(last||now))/1000);last=now;acc+=elapsed*(settling>0?TURN_TIME_SCALE:1);
   while(acc>=DT){tick(DT);acc-=DT}
   render();requestAnimationFrame(frame);
 }
