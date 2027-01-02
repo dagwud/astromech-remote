@@ -143,7 +143,7 @@ function drop(){
   if(piece.kind==='cargo')cargoContracts.push({ids:cells.map(c=>c.id),turn:placed+1,dryTurns:0,lastChecked:0});
   const released=makeBody(cells);released.entering=y<0;released.awaitLanding=true;released.hasDescended=false;released.dropTurn=placed+1;bodies.push(released);placed++;piece=null;settling=MIN_TURN_WAIT;turnDeadline=time+MAX_TURN_WAIT;updateUI();drawEditor();
 }
-function reset(){recordHighScore();bestAtStart=highScore;bodies=[];bonds=[];weldLinks.clear();releasedSeams.clear();specialBag=[];untilSpecial=10+Math.floor(Math.random()*6);bag=[];piece=null;queuedPiece=null;serial=placed=rows=score=chain=bestChain=0;dissolves=[];clearBanner=drillBanner=drill=null;cargoContracts=[];cargoDepartures=[];cargoBanner=null;untilCargo=14+Math.floor(Math.random()*5);over=false;settling=time=acc=rowTimer=turnDeadline=0;$('overlay').hidden=true;nextPiece()}
+function reset(){resetSeaLife();recordHighScore();bestAtStart=highScore;bodies=[];bonds=[];weldLinks.clear();releasedSeams.clear();specialBag=[];untilSpecial=10+Math.floor(Math.random()*6);bag=[];piece=null;queuedPiece=null;serial=placed=rows=score=chain=bestChain=0;dissolves=[];clearBanner=drillBanner=drill=null;cargoContracts=[];cargoDepartures=[];cargoBanner=null;untilCargo=14+Math.floor(Math.random()*5);over=false;settling=time=acc=rowTimer=turnDeadline=0;$('overlay').hidden=true;nextPiece()}
 function axes(a){return [rot(V(1,0),a),rot(V(0,1),a)]}
 function sat(A,B){
   const aa=axes(A.a),bb=axes(B.a),delta=sub(B,A);let depth=Infinity,n=null;
@@ -761,6 +761,7 @@ function updateUI(){
   else $('status').textContent=piece.kind==='normal'?(piece.cells.some(c=>c.reinforced)?'Reinforced · survives one row clear':'Ready to drop'):material(piece).label+' · '+material(piece).hint;
 }
 function advanceEffects(dt){
+  advanceSeaLife(dt);
   for(const effect of dissolves)effect.age+=dt;
   dissolves=dissolves.filter(effect=>effect.age<DISSOLVE_TIME);
   if(clearBanner){clearBanner.age+=dt;if(clearBanner.age>=BANNER_TIME)clearBanner=null}
@@ -811,10 +812,113 @@ function drawClearBanner(){
   ctx.strokeText(detail,W*C/2,y+27);ctx.fillText(detail,W*C/2,y+27);
   ctx.restore();
 }
+// Ambient sea life is entirely visual: no bodies, contacts, scoring or game RNG.
+const MARINE_SPECIES=[
+  {kind:'fish',depth:[.10,.30],size:[.30,.43],speed:[42,65]},
+  {kind:'shark',depth:[.24,.46],size:[.90,1.30],speed:[30,48]},
+  {kind:'squid',depth:[.46,.72],size:[.55,.82],speed:[24,37]},
+  {kind:'angler',depth:[.76,.92],size:[.48,.70],speed:[17,29]}
+];
+let seaLife=[],marineWait=2.2,marineSeed=0x63a42f9d;
+function marineRandom(){
+  marineSeed=(Math.imul(1664525,marineSeed)+1013904223)>>>0;
+  return marineSeed/4294967296;
+}
+function marineRange(a,b){return a+(b-a)*marineRandom()}
+function resetSeaLife(){seaLife=[];marineWait=2.2}
+function advanceSeaLife(dt){
+  marineWait-=dt;
+  if(marineWait<=0){
+    marineWait=marineRange(7,14);
+    if(seaLife.length<3){
+      const species=MARINE_SPECIES[Math.floor(marineRandom()*MARINE_SPECIES.length)];
+      const direction=marineRandom()<.5?1:-1;
+      const size=marineRange(...species.size),speed=marineRange(...species.speed);
+      const depth=marineRange(...species.depth),margin=150;
+      const school=species.kind==='fish'?Array.from({length:3+Math.floor(marineRandom()*3)},(_,i)=>({
+        x:-i*marineRange(17,24),y:marineRange(-14,14),size:marineRange(.80,1.14),phase:marineRange(0,6.28)
+      })):null;
+      seaLife.push({kind:species.kind,x:direction>0?-margin:W*C+margin,
+        y:(SURFACE+(H-SURFACE)*depth)*C,size,speed,direction,school,age:0,phase:marineRange(0,6.28)});
+    }
+  }
+  for(const animal of seaLife){
+    animal.age+=dt;
+    const pulse=animal.kind==='squid'?1+.28*Math.sin(animal.age*3+animal.phase):1;
+    animal.x+=animal.direction*animal.speed*pulse*dt;
+  }
+  seaLife=seaLife.filter(a=>a.direction>0?a.x<W*C+180:a.x>-180);
+}
+function marinePath(draw){
+  ctx.beginPath();draw();ctx.closePath();ctx.fill();
+}
+function drawMarineAnimal(kind,phase){
+  // All paths face right and are mirrored for leftward swimming.
+  const wag=Math.sin(phase*2.8);
+  ctx.fillStyle='#80c8d5';
+  if(kind==='fish'){
+    marinePath(()=>{ctx.moveTo(-23,0);ctx.quadraticCurveTo(-7,-17,17,-8);ctx.quadraticCurveTo(31,0,17,8);ctx.quadraticCurveTo(-7,17,-23,0)});
+    marinePath(()=>{ctx.moveTo(-20,0);ctx.lineTo(-38,-13+wag*4);ctx.lineTo(-35,13+wag*4)});
+    marinePath(()=>{ctx.moveTo(-8,-8);ctx.lineTo(2,-16);ctx.lineTo(8,-7)});
+    ctx.fillStyle='#153d50';ctx.beginPath();ctx.arc(17,-2.5,2,0,Math.PI*2);ctx.fill();
+  }else if(kind==='shark'){
+    marinePath(()=>{ctx.moveTo(-40,0);ctx.bezierCurveTo(-22,-8,5,-13,25,-10);ctx.quadraticCurveTo(41,-6,48,0);ctx.quadraticCurveTo(31,12,7,11);ctx.quadraticCurveTo(-22,7,-40,0)});
+    marinePath(()=>{ctx.moveTo(-5,-9);ctx.lineTo(-16,-32);ctx.quadraticCurveTo(3,-25,12,-10)});
+    marinePath(()=>{ctx.moveTo(-38,0);ctx.lineTo(-59,-22+wag*5);ctx.quadraticCurveTo(-56,-4,-45,2);ctx.lineTo(-58,19+wag*5)});
+    marinePath(()=>{ctx.moveTo(16,5);ctx.quadraticCurveTo(3,27,-7,26);ctx.lineTo(-1,7)});
+    ctx.fillStyle='#153d50';ctx.beginPath();ctx.arc(34,-2.5,1.7,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#153d50';ctx.lineWidth=1;
+    for(let i=0;i<3;i++){ctx.beginPath();ctx.moveTo(19-i*3,-4);ctx.lineTo(17-i*3,4);ctx.stroke()}
+  }else if(kind==='squid'){
+    marinePath(()=>{ctx.moveTo(-6,-10);ctx.quadraticCurveTo(11,-21,34,0);ctx.quadraticCurveTo(11,21,-6,10);ctx.quadraticCurveTo(-15,0,-6,-10)});
+    marinePath(()=>{ctx.moveTo(14,-7);ctx.lineTo(23,-20);ctx.quadraticCurveTo(32,-12,34,0);ctx.quadraticCurveTo(32,12,23,20);ctx.lineTo(14,7)});
+    ctx.strokeStyle='#80c8d5';ctx.lineWidth=3;ctx.lineCap='round';
+    for(let i=0;i<6;i++){
+      const y=(i-2.5)*3.6,tip=y*2+Math.sin(phase*3+i*.7)*6;
+      ctx.beginPath();ctx.moveTo(-7,y);ctx.bezierCurveTo(-19,y,-22,tip,-34-(i%2)*9,tip);ctx.stroke();
+    }
+    ctx.fillStyle='#153d50';ctx.beginPath();ctx.arc(0,-3,2.4,0,Math.PI*2);ctx.fill();
+  }else if(kind==='angler'){
+    marinePath(()=>{ctx.moveTo(-22,0);ctx.bezierCurveTo(-19,-24,15,-24,26,-5);ctx.lineTo(12,0);ctx.lineTo(27,7);ctx.bezierCurveTo(13,24,-18,21,-22,0)});
+    marinePath(()=>{ctx.moveTo(-18,0);ctx.lineTo(-36,-14+wag*3);ctx.lineTo(-32,13+wag*3)});
+    ctx.strokeStyle='#80c8d5';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(6,-14);ctx.quadraticCurveTo(12,-36,31,-25+wag*2);ctx.stroke();
+    const glowY=-25+wag*2;
+    const glow=ctx.createRadialGradient(31,glowY,0,31,glowY,13);
+    glow.addColorStop(0,'#dafff0');glow.addColorStop(.25,'#a4f8d9aa');glow.addColorStop(1,'#a4f8d900');
+    ctx.fillStyle=glow;ctx.beginPath();ctx.arc(31,glowY,13,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#ccffe5';ctx.beginPath();ctx.arc(31,glowY,3,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#153d50';ctx.beginPath();ctx.arc(14,-8,3,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#a1d7d7';
+    for(let i=0;i<3;i++)marinePath(()=>{ctx.moveTo(16+i*3,-1);ctx.lineTo(18+i*3,3);ctx.lineTo(19+i*3,-1)});
+  }
+}
+function drawSeaLife(){
+  ctx.save();ctx.beginPath();ctx.rect(0,SURFACE*C+6,W*C,(H-SURFACE)*C-12);ctx.clip();
+  for(const animal of seaLife){
+    ctx.save();
+    const phase=animal.age+animal.phase;
+    const bob=Math.sin(phase*1.4)*(animal.kind==='squid'?9:4);
+    ctx.translate(animal.x,animal.y+bob);
+    ctx.scale(animal.direction,1);
+    ctx.globalAlpha=animal.kind==='angler'?.52:animal.kind==='shark'?.34:.43;
+    if(animal.school){
+      for(const f of animal.school){
+        ctx.save();ctx.translate(f.x,f.y+Math.sin(phase*2+f.phase)*3);
+        ctx.scale(animal.size*f.size,animal.size*f.size);drawMarineAnimal('fish',phase+f.phase);ctx.restore();
+      }
+    }else{
+      ctx.scale(animal.size,animal.size);drawMarineAnimal(animal.kind,phase);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function render(){
   ctx.clearRect(0,0,W*C,H*C);
   const sky=ctx.createLinearGradient(0,0,0,SURFACE*C);sky.addColorStop(0,'#163f4e');sky.addColorStop(1,'#224b54');ctx.fillStyle=sky;ctx.fillRect(0,0,W*C,SURFACE*C);
   const sea=ctx.createLinearGradient(0,SURFACE*C,0,H*C);sea.addColorStop(0,'#16627a');sea.addColorStop(1,'#0b2b42');ctx.fillStyle=sea;ctx.fillRect(0,SURFACE*C,W*C,(H-SURFACE)*C);
+  drawSeaLife();
   ctx.strokeStyle='#a9d7e011';ctx.lineWidth=1;ctx.beginPath();for(let x=1;x<W;x++){ctx.moveTo(x*C,0);ctx.lineTo(x*C,H*C)}for(let y=1;y<H;y++){ctx.moveTo(0,y*C);ctx.lineTo(W*C,y*C)}ctx.stroke();
   ctx.strokeStyle='#8ce8ef';ctx.lineWidth=2;ctx.beginPath();for(let x=0;x<=W*C;x+=4){const y=SURFACE*C+2.1*Math.sin(x*.032+time*2.2);x?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();
   ctx.fillStyle='#ce9478';ctx.fillRect(0,H*C-5,W*C,5);ctx.strokeStyle='#e0a38b80';ctx.lineWidth=2;for(let x=-10;x<W*C;x+=16){ctx.beginPath();ctx.moveTo(x,H*C);ctx.lineTo(x+6,H*C-6);ctx.stroke()}
