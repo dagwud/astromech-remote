@@ -7,10 +7,11 @@
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#071b26;color:#eaf7f8;--cyan:#82e0dc;--gold:#ffca70;--muted:#a6bec7}
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at top,#173d49,#071b26 65%)}main{max-width:1000px;margin:auto;padding:10px 12px 18px}header{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:0 auto 8px}h1{font-size:23px;letter-spacing:.07em;margin:0;color:#eaf7f8}h1 span{color:var(--cyan)}button{font:inherit;font-weight:650;background:#173743;color:#eaf7f8;border:1px solid #40616b;border-radius:9px;padding:9px 11px;cursor:pointer;touch-action:manipulation}button:active{transform:translateY(1px)}button:disabled{opacity:.38;cursor:default}button:focus-visible,canvas:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.primary{background:var(--cyan);color:#102b34;border-color:var(--cyan)}.layout{display:grid;grid-template-columns:auto minmax(215px,270px);justify-content:center;gap:12px}.tankWrap{min-width:0}.tank{height:min(calc(100dvh - 114px),calc((100vw - 307px)*1.5));aspect-ratio:2/3;position:relative;margin:auto;overflow:hidden;border:2px solid #52747e;border-radius:10px;background:#11303d;box-shadow:0 12px 30px #0005}#board{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}.controls{display:flex;gap:6px;margin-top:7px}.controls button{flex:1;font-size:20px;padding:7px 0}.controls .primary{flex:1.6;font-size:15px}.panel{background:#102a36;border:1px solid #32515e;border-radius:10px;padding:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:7px}.metric{background:#102a36;border:1px solid #32515e;border-radius:9px;padding:8px}.metric small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.metric strong{font-size:23px;font-variant-numeric:tabular-nums}.metric .bestScore{margin-top:2px;color:var(--cyan);letter-spacing:0;font-variant-numeric:tabular-nums;white-space:nowrap}aside{display:grid;align-content:start;gap:9px}h2{font-size:15px;margin:0 0 6px}p{font-size:13px;line-height:1.45;color:var(--muted);margin:5px 0 9px}#editor{width:100%;height:135px;display:block;background:#0b202c;border-radius:7px}.status{color:var(--cyan);min-height:1.4em;font-size:13px;font-weight:650}.status.danger{color:#ff9583}.overlay{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:#061721c9;padding:20px;backdrop-filter:blur(3px)}.overlay[hidden]{display:none}.overlay h2{font-size:26px}.overlay p{font-size:15px}
 @media(max-width:700px){main{padding:7px 7px 15px}header{margin-bottom:5px}h1{font-size:19px}header button{padding:6px 10px;font-size:13px}.layout{display:flex;flex-direction:column;gap:6px;max-width:530px;margin:auto}aside{display:contents}.metrics{order:-3;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}.metric{padding:4px 5px}.metric small{font-size:10px;letter-spacing:.02em}.metric strong{font-size:19px}.tankWrap{order:-2}.tank{height:min(calc(100dvh - 219px),calc((100vw - 14px)*1.5));min-height:220px;max-width:100%}.controls{margin-top:5px}.controls button{height:39px;padding:3px 0}.nextPanel{order:-1;display:grid;grid-template-columns:100px 1fr;grid-template-rows:1fr 1fr;align-items:center;gap:3px 10px;padding:6px 10px}.nextPanel h2{grid-column:2;grid-row:1;margin:0;align-self:end}.nextPanel .status{grid-column:2;grid-row:2;align-self:start}.nextPanel #editor{grid-column:1;grid-row:1/3;height:60px}}
+.headerControls{display:flex;align-items:center;gap:6px}.headerControls select{font:inherit;font-weight:650;color:#eaf7f8;background:#173743;border:1px solid #40616b;border-radius:9px;padding:8px 6px;min-width:0;cursor:pointer}.headerControls select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}@media(max-width:700px){header{gap:5px}.headerControls{gap:4px}.headerControls select{font-size:13px;padding:6px 3px}header button{padding:6px 8px}}
 </style>
 </head>
 <body><main>
-<header><h1>TETRIS <span>PLTFRMS</span></h1><button id="restart">Restart</button></header>
+<header><h1>TETRIS <span>PLTFRMS</span></h1><div class="headerControls"><select id="level" aria-label="Level"><option value="1">Level 1</option><option value="2">Level 2</option></select><button id="restart">Restart</button></div></header>
 <div class="layout">
 <section class="tankWrap"><div class="tank"><canvas id="board" width="600" height="900" aria-label="Floating construction tank. Tap or drag to position your next piece." tabindex="0"></canvas><div id="overlay" class="overlay" hidden><div><h2>Seabed reached</h2><p id="result"></p><button id="again" class="primary">Play again</button></div></div></div>
 <div class="controls"><button data-action="left" aria-label="Move left">‹</button><button data-action="right" aria-label="Move right">›</button><button data-action="rotate" aria-label="Rotate clockwise">↻</button><button data-action="drop" class="primary">Drop</button></div></section>
@@ -22,6 +23,17 @@ const W=12,H=18,C=50,DENSITY=2/3,G=14,DT=1/120,EPS=1e-7;
 // Keep the existing waterline; a standard block displaces two thirds
 // of its volume, leaving one third above water at equilibrium.
 const SURFACE=6.5;
+// Permanent geometry belongs to the level, never to the floating-body list.
+// Each entry can specify a different column, width or underwater top.
+const LEVELS={1:[],2:[{col:Math.floor(W/2),width:1,top:SURFACE}]};
+let level=1,pillars=LEVELS[1];
+function pillarInColumn(col){return pillars.find(p=>col>=p.col&&col<p.col+p.width)}
+function pillarAtRow(col,y){const p=pillarInColumn(col);return p&&y+.5>p.top+.025&&y-.5<H?p:null}
+function selectLevel(value){
+  const next=Number(value);if(!Object.hasOwn(LEVELS,next)||next===level)return;
+  recordHighScore();score=0;level=next;pillars=LEVELS[level];highScore=readHighScore();bestAtStart=highScore;reset();
+}
+function highScoreKey(){return level===1?HIGH_SCORE_KEY:HIGH_SCORE_KEY+'.level-'+level}
 const QUARTER_TURN=Math.PI/2;
 const COLUMN_SPRING=42,COLUMN_DAMPING=7,COLUMN_SNAP=.12,MAX_GRID_ADJUST=.15;
 const VERTICAL_WATER_LINEAR=.32,VERTICAL_WATER_QUADRATIC=.55,SURFACE_DAMPING=1.8;
@@ -51,9 +63,9 @@ const $=id=>document.getElementById(id);
 const board=$('board'),ctx=board.getContext('2d'),editor=$('editor'),ec=editor.getContext('2d');
 let bodies=[],bonds=[],bag=[],piece=null,queuedPiece=null,serial=0,placed=0,rows=0,score=0,chain=0,bestChain=0,over=false,settling=0,time=0,acc=0,last=0,rowTimer=0,turnDeadline=0;
 const HIGH_SCORE_KEY='tetris-pltfrms.high-score.v1';
-function readHighScore(){try{const n=Number(localStorage.getItem(HIGH_SCORE_KEY));return Number.isSafeInteger(n)&&n>=0?n:0}catch{return 0}}
+function readHighScore(){try{const n=Number(localStorage.getItem(highScoreKey()));return Number.isSafeInteger(n)&&n>=0?n:0}catch{return 0}}
 let highScore=readHighScore(),bestAtStart=highScore;
-function recordHighScore(){if(score<=highScore)return;highScore=score;try{localStorage.setItem(HIGH_SCORE_KEY,String(highScore))}catch{/* keep session best if storage is unavailable */}}
+function recordHighScore(){if(score<=highScore)return;highScore=score;try{localStorage.setItem(highScoreKey(),String(highScore))}catch{/* keep session best if storage is unavailable */}}
 let dissolves=[],clearBanner=null,drillBanner=null,drill=null;
 const RELEASE_COOLDOWN=.25;
 let cargoContracts=[],cargoBanner=null,cargoDepartures=[],untilCargo=14+Math.floor(Math.random()*5);
@@ -301,10 +313,23 @@ function faceCandidates(A,B,hit){
   }
   return candidates.sort((a,b)=>a.cost-b.cost);
 }
+// Rectangular static collision, with a single continuous side instead of
+// individual tiles (which would catch moving cells on internal seams).
+function pillarContact(c,p){
+  const e=ext(c.a),left=c.x-e,right=c.x+e,top=c.y-e,bottom=c.y+e;
+  if(right<=p.col||left>=p.col+p.width||bottom<=p.top||top>=H)return null;
+  const options=[
+    {depth:right-p.col,n:V(1,0)},
+    {depth:p.col+p.width-left,n:V(-1,0)},
+    {depth:bottom-p.top,n:V(0,1)}
+  ];
+  return options.reduce((best,q)=>q.depth<best.depth?q:best);
+}
 function clearPose(moving,other){
   const cs=worlds(moving);
   for(const c of cs){
     if(c.x-ext(c.a)<-.006||c.x+ext(c.a)>W+.006||c.y+ext(c.a)>=H)return false;
+    if(pillars.some(p=>(pillarContact(c,p)?.depth||0)>.008))return false;
     for(const o of bodies){if(o===moving||o.cargo&&!moving.cargo)continue;for(const q of worlds(o)){
       if(Math.abs(c.x-q.x)>1.45||Math.abs(c.y-q.y)>1.45)continue;
       const hit=sat(c,q);if(hit&&hit.depth>.008)return false;
@@ -434,6 +459,11 @@ function contacts(){
       const e=ext(c.a);
       if(c.x-e<.018)collide(b,null,V(-1,0),V(0,c.y),e-c.x);
       if(c.x+e>W-.018)collide(b,null,V(1,0),V(W,c.y),c.x+e-W);
+      for(const p of pillars){
+        const hit=pillarContact(c,p);
+        if(hit){collide(b,null,hit.n,V(c.x,c.y),hit.depth);if(hit.n.y>.9&&Math.abs(b.vy)<=.06)b.supported=true;}
+        else if(c.x+e>p.col+.005&&c.x-e<p.col+p.width-.005&&Math.abs(c.y+e-p.top)<.015&&Math.abs(b.vy)<=.06)b.supported=true;
+      }
     }
   }
   for(let i=0;i<bodies.length;i++)for(let j=i+1;j<bodies.length;j++){
@@ -536,16 +566,22 @@ function findRows(){
     const x=Math.floor(c.x),angle=Math.abs(wrap(c.a-Math.round(c.a/(Math.PI/2))*Math.PI/2));
     if(x>=0&&x<W&&Math.abs(c.x-x-.5)<.14&&angle<.10)cols[x].push(c);
   }
-  if(cols.some(c=>!c.length))return [];
+  // Rows are separate bays at heights occupied by a permanent pillar.
+  // A row above a pillar's top still spans the entire unobstructed board.
   const found=[],used=new Set();
-  for(const first of cols[0]){
-    if(used.has(first.id))continue;
-    let row=[first];
-    for(let x=1;x<W;x++){
+  for(let start=0;start<W;start++)for(const first of cols[start]){
+    if(used.has(first.id)||pillarAtRow(start,first.y))continue;
+    // Only a side wall or pillar can start a row.
+    if(start>0&&!pillarAtRow(start-1,first.y))continue;
+    const row=[first];
+    let x=start+1;
+    for(;x<W&&!pillarAtRow(x,first.y);x++){
       const c=cols[x].filter(q=>!used.has(q.id)&&Math.abs(q.y-first.y)<.14).sort((a,b)=>Math.abs(a.y-first.y)-Math.abs(b.y-first.y))[0];
       if(!c)break;row.push(c);
     }
-    if(row.length===W&&Math.max(...row.map(c=>c.y))-Math.min(...row.map(c=>c.y))<.15){found.push(row);row.forEach(c=>used.add(c.id))}
+    if((x===W||pillarAtRow(x,first.y))&&Math.max(...row.map(c=>c.y))-Math.min(...row.map(c=>c.y))<.15){
+      found.push(row);row.forEach(c=>used.add(c.id));
+    }
   }
   return found;
 }
@@ -615,7 +651,7 @@ function cargoWorld(contract,all=bodies.flatMap(worlds)){
 }
 function cargoSupported(cells,all){
   // Both feet must rest on construction material, not another container.
-  return cells.length===2&&cells.every(c=>all.some(q=>q.kind!=='cargo'&&Math.abs(q.x-c.x)<.55&&Math.abs(q.y-c.y-1)<.075));
+  return cells.length===2&&cells.every(c=>all.some(q=>q.kind!=='cargo'&&Math.abs(q.x-c.x)<.55&&Math.abs(q.y-c.y-1)<.075)||pillars.some(p=>c.x>p.col&&c.x<p.col+p.width&&Math.abs(c.y+.5-p.top)<.075));
 }
 function cargoDry(cells){return cells.length===2&&cells.every(c=>c.y+ext(c.a)<=SURFACE+CARGO_DRY_TOLERANCE)}
 function finishCargo(contract,success,reason){
@@ -657,12 +693,12 @@ function advanceDrill(dt){
   // head down the chosen column at a steady rate.
   d.vy=d.cutting?DRILL_CUT_SPEED:Math.min(DRILL_SPEED,d.vy+DRILL_ACCEL*dt);
   d.y=Math.min(H-.5,d.y+d.vy*dt);
-  const tip=d.y+.5;
+  const tip=d.y+.5,pillar=pillarInColumn(d.col),hitPillar=!!pillar&&tip>=pillar.top-EPS;
   // Column membership is based on the cell centre, not overlapping edges,
   // so small alignment errors cannot destroy cells in adjacent columns.
   // Sweep the whole travelled column so rising fragments cannot escape
   // through a gap between physics ticks.
-  const hits=bodies.flatMap(worlds).filter(c=>Math.floor(c.x)===d.col&&c.y-ext(c.a)<=tip+EPS)
+  const hits=bodies.flatMap(worlds).filter(c=>Math.floor(c.x)===d.col&&c.y-ext(c.a)<=Math.min(tip,pillar?.top??Infinity)+EPS)
     .sort((a,b)=>(a.y-ext(a.a))-(b.y-ext(b.a)));
   // Process impacts from top to bottom, including multiple cells crossed
   // in a single tick. The first reinforced cell stops this drill.
@@ -678,6 +714,7 @@ function advanceDrill(dt){
   }
   if(cut.length||shield)rebuildFragments(new Set(cut.map(c=>c.id)),shield?new Set([shield.id]):new Set());
   if(shield){drillBanner={age:0,count:d.count,blocked:true};drill=null}
+  else if(hitPillar){drillBanner={age:0,count:d.count,blocked:true,pillar:true};drill=null}
   else if(d.y>=H-.5){drillBanner={age:0,count:d.count};drill=null}
 }
 function tick(dt){
@@ -808,7 +845,7 @@ function drawClearBanner(){
   const y=(SURFACE-1)*C;
   ctx.strokeText(label,W*C/2,y);ctx.fillText(label,W*C/2,y);
   ctx.font='bold 22px system-ui';ctx.fillStyle='#f4ffff';
-  const detail=delivery?b.detail:drilled?(b.blocked?'Reinforcement broken · '+b.count+' removed':b.count+(b.count===1?' cell removed':' cells removed')):'+'+b.points;
+  const detail=delivery?b.detail:drilled?(b.blocked?(b.pillar?'Pillar is indestructible · '+b.count+' removed':'Reinforcement broken · '+b.count+' removed'):b.count+(b.count===1?' cell removed':' cells removed')):'+'+b.points;
   ctx.strokeText(detail,W*C/2,y+27);ctx.fillText(detail,W*C/2,y+27);
   ctx.restore();
 }
@@ -914,6 +951,26 @@ function drawSeaLife(){
   ctx.restore();
 }
 
+function drawPillars(){
+  for(const p of pillars){
+    const x=p.col*C,y=p.top*C,w=p.width*C,h=H*C-y;
+    ctx.save();
+    const metal=ctx.createLinearGradient(x,y,x+w,y);
+    metal.addColorStop(0,'#405360');metal.addColorStop(.22,'#7e9398');metal.addColorStop(.75,'#566d78');metal.addColorStop(1,'#334851');
+    ctx.fillStyle=metal;ctx.fillRect(x,y,w,h);
+    // Dark seams, rivets and a striped cap visually distinguish permanent steel.
+    ctx.strokeStyle='#273e48';ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);
+    ctx.fillStyle='#b3c2bf';ctx.fillRect(x+3,y+2,w-6,4);
+    for(let yy=y+12;yy<H*C;yy+=C){
+      ctx.strokeStyle='#293f4b';ctx.beginPath();ctx.moveTo(x+3,yy+33);ctx.lineTo(x+w-3,yy+33);ctx.stroke();
+      ctx.fillStyle='#c1ccca';ctx.beginPath();ctx.arc(x+6,yy,2,0,Math.PI*2);ctx.arc(x+w-6,yy,2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.fillStyle='#dec276';ctx.fillRect(x+2,y+7,w-4,9);
+    ctx.save();ctx.beginPath();ctx.rect(x+2,y+7,w-4,9);ctx.clip();ctx.strokeStyle='#34434b';ctx.lineWidth=5;
+    for(let xx=x-10;xx<x+w;xx+=13){ctx.beginPath();ctx.moveTo(xx,y+17);ctx.lineTo(xx+10,y+6);ctx.stroke()}ctx.restore();
+    ctx.restore();
+  }
+}
 function render(){
   ctx.clearRect(0,0,W*C,H*C);
   const sky=ctx.createLinearGradient(0,0,0,SURFACE*C);sky.addColorStop(0,'#163f4e');sky.addColorStop(1,'#224b54');ctx.fillStyle=sky;ctx.fillRect(0,0,W*C,SURFACE*C);
@@ -922,6 +979,7 @@ function render(){
   ctx.strokeStyle='#a9d7e011';ctx.lineWidth=1;ctx.beginPath();for(let x=1;x<W;x++){ctx.moveTo(x*C,0);ctx.lineTo(x*C,H*C)}for(let y=1;y<H;y++){ctx.moveTo(0,y*C);ctx.lineTo(W*C,y*C)}ctx.stroke();
   ctx.strokeStyle='#8ce8ef';ctx.lineWidth=2;ctx.beginPath();for(let x=0;x<=W*C;x+=4){const y=SURFACE*C+2.1*Math.sin(x*.032+time*2.2);x?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();
   ctx.fillStyle='#ce9478';ctx.fillRect(0,H*C-5,W*C,5);ctx.strokeStyle='#e0a38b80';ctx.lineWidth=2;for(let x=-10;x<W*C;x+=16){ctx.beginPath();ctx.moveTo(x,H*C);ctx.lineTo(x+6,H*C-6);ctx.stroke()}
+  drawPillars();
   const all=bodies.flatMap(worlds);
   for(const c of all)tile(ctx,c.x*C,c.y*C,C,c.color,c.a,c.kind,c.reinforced);
   drawDissolves();
@@ -960,6 +1018,7 @@ board.addEventListener('pointermove',e=>{if(dragging===e.pointerId)pointBoard(e)
 for(const type of ['pointerup','pointercancel','lostpointercapture'])board.addEventListener(type,e=>{if(dragging===e.pointerId)dragging=null});
 document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('click',()=>action(b.dataset.action)));
 $('restart').onclick=$('again').onclick=reset;
+$('level').onchange=e=>selectLevel(e.target.value);
 window.addEventListener('keydown',e=>{if(e.target instanceof HTMLButtonElement&&e.code==='Space')return;const keys={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'rotate',ArrowDown:'drop',' ':'drop'};if(keys[e.key]){e.preventDefault();if(!e.repeat||e.key==='ArrowLeft'||e.key==='ArrowRight')action(keys[e.key])}});
 function frame(now){
   const elapsed=Math.min(.05,(now-(last||now))/1000);last=now;advanceEffects(elapsed);acc+=elapsed*(settling>0?TURN_TIME_SCALE:1);
